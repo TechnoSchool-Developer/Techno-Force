@@ -20,7 +20,7 @@ export async function connectMongoDB(): Promise<boolean> {
     console.log(`[MongoDB] Connecting to MongoDB Atlas cluster...`);
     await mongoose.connect(mongoUri, {
       serverSelectionTimeoutMS: 6000,
-    });
+    } as any);
     console.log('✅ [MongoDB] Connected successfully to Live MongoDB Database!');
     return true;
   } catch (error: any) {

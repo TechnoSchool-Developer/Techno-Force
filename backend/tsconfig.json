@@ -11,6 +11,7 @@
     "outDir": "./dist",
     "rootDir": "./src",
     "paths": { "*": ["./*"] },
+    "types": ["node"],
     "incremental": true,
     "skipLibCheck": true,
     "strictNullChecks": false,
