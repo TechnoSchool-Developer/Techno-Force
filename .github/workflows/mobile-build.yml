@@ -6,6 +6,7 @@ on:
     branches: [ main, master ]
     paths:
       - 'mobile-expo/**'
+      - '.github/workflows/mobile-build.yml'
 
 jobs:
   android-apk:
