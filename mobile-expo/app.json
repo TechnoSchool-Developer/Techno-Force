@@ -1,0 +1,42 @@
+{
+  "expo": {
+    "name": "Techno School Sales",
+    "slug": "techno-sales-mobile",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/education.png",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "bundleIdentifier": "com.technoschool.sales",
+      "supportsTablet": true,
+      "infoPlist": {
+        "NSCameraUsageDescription": "Camera is required for live selfie and school check-in/out photos.",
+        "NSLocationWhenInUseUsageDescription": "Location is required to verify 500m school geofence."
+      }
+    },
+    "android": {
+      "package": "com.technoschool.sales",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/education.png",
+        "backgroundColor": "#063B36"
+      },
+      "permissions": [
+        "ACCESS_FINE_LOCATION",
+        "ACCESS_COARSE_LOCATION",
+        "CAMERA"
+      ]
+    },
+    "splash": {
+      "image": "./assets/text_format_logo.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#063B36"
+    },
+    "web": {
+      "bundler": "metro",
+      "favicon": "./assets/icon.ico"
+    },
+    "plugins": [
+      "expo-status-bar"
+    ]
+  }
+}

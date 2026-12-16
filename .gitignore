@@ -1,0 +1,12 @@
+node_modules/
+.next/
+dist/
+.expo/
+mobile-expo/android/
+mobile-expo/ios/
+.env
+.env.local
+.env*.local
+*.log
+*.apk
+*.ipa
