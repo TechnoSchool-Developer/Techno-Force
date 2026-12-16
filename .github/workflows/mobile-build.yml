@@ -81,7 +81,7 @@ jobs:
         working-directory: mobile-expo/ios
         run: pod install
 
-      - name: Archive iOS App (Unsigned IPA)
+      - name: Build iOS App (Unsigned IPA)
         working-directory: mobile-expo/ios
         run: |
           WORKSPACE=$(ls -d *.xcworkspace | head -n 1)
@@ -90,13 +90,16 @@ jobs:
             -scheme "$SCHEME" \
             -configuration Release \
             -sdk iphoneos \
-            -archivePath build/TechnoSchoolSales.xcarchive \
+            -derivedDataPath build/derived \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
-            archive
+            DEVELOPMENT_TEAM="" \
+            ENABLE_USER_SCRIPT_SANDBOXING=NO \
+            -quiet \
+            build
           mkdir -p build/Payload
-          cp -r build/TechnoSchoolSales.xcarchive/Products/Applications/*.app build/Payload/
+          cp -r build/derived/Build/Products/Release-iphoneos/*.app build/Payload/
           cd build && zip -r TechnoSchoolSales-unsigned.ipa Payload
 
       - name: Upload iOS IPA Artifact
