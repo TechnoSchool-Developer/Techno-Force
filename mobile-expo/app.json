@@ -4,7 +4,7 @@
     "slug": "techno-sales-mobile",
     "version": "1.0.0",
     "orientation": "portrait",
-    "icon": "./assets/education.png",
+    "icon": "./assets/app-icon.png",
     "userInterfaceStyle": "light",
     "ios": {
       "bundleIdentifier": "com.technoschool.sales",
@@ -17,7 +17,7 @@
     "android": {
       "package": "com.technoschool.sales",
       "adaptiveIcon": {
-        "foregroundImage": "./assets/education.png",
+        "foregroundImage": "./assets/app-icon.png",
         "backgroundColor": "#063B36"
       },
       "permissions": [
