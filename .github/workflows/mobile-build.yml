@@ -8,6 +8,9 @@ on:
       - 'mobile-expo/**'
       - '.github/workflows/mobile-build.yml'
 
+env:
+  EXPO_PUBLIC_API_URL: https://techno-force.onrender.com
+
 jobs:
   android-apk:
     name: Build Android APK
