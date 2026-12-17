@@ -37,7 +37,7 @@ export default function App() {
   const [visitOtherDetails, setVisitOtherDetails] = useState('');
   const [isSavingVisitUpdate, setIsSavingVisitUpdate] = useState(false);
 
-  const captureLiveSchoolPhoto = async (label) => {
+  const captureLiveSchoolPhoto = async (label, { requireFace = false } = {}) => {
     const { status } = await ImagePicker.requestCameraPermissionsAsync();
     if (status !== 'granted') {
       Alert.alert('Camera Permission Required', `Only live camera capture is allowed for ${label}. Gallery upload is disabled.`);
@@ -47,6 +47,7 @@ export default function App() {
       allowsEditing: false,
       quality: 0.15,
       base64: true,
+      ...(requireFace && ImagePicker.CameraType ? { cameraType: ImagePicker.CameraType.front } : {}),
     });
     if (result.canceled || !result.assets || result.assets.length === 0) {
       Alert.alert('Live Photo Required', `You must capture a live camera photo for ${label}.`);
@@ -59,6 +60,25 @@ export default function App() {
     } else if (asset.uri && asset.uri.startsWith('data:image')) {
       b64 = asset.uri;
     }
+
+    if (requireFace) {
+      const faceResult = await verifyFaceAndCompress(asset.uri, asset.base64 || b64);
+      if (!faceResult.hasFace) {
+        if (faceResult.isNetworkError) {
+          Alert.alert(
+            '🌐 Connection Error',
+            faceResult.message || 'Server is temporarily unreachable. Please check mobile data or Wi-Fi.'
+          );
+        } else {
+          Alert.alert(
+            `❌ ${label} Blocked: Face Not Observed`,
+            faceResult.message || 'Only photos showing a clear human face are permitted.\n\nNo face was observed in this image. Blank walls, objects, or blurred photos are strictly rejected.'
+          );
+        }
+        return null;
+      }
+    }
+
     return {
       uri: asset.uri,
       base64: b64,
@@ -167,6 +187,13 @@ export default function App() {
       return;
     }
     const curState = schoolVisitStates[sch.id];
+    if (curState?.stage === 'CHECKED_IN') {
+      Alert.alert(
+        '✅ Already Checked In',
+        `🏫 ${sch.name}\n\nYou are already checked in${curState.checkInTime ? ` (${curState.checkInTime})` : ''}. Please complete School Check-Out first.`
+      );
+      return;
+    }
     if (curState?.stage === 'COMPLETED' && curState?.recheckInStatus !== 'APPROVED') {
       Alert.alert(
         '🔒 School Visit Closed',
@@ -177,7 +204,7 @@ export default function App() {
     const geo = await verifyWithin500mOfSchool(sch);
     if (!geo.ok) return;
 
-    const photo = await captureLiveSchoolPhoto(`School Check-In (${sch.name})`);
+    const photo = await captureLiveSchoolPhoto(`School Check-In (${sch.name})`, { requireFace: true });
     if (!photo) return;
     const nowTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     try {
@@ -262,7 +289,7 @@ export default function App() {
     const geo = await verifyWithin500mOfSchool(visitUpdateSchool);
     if (!geo.ok) return;
 
-    const photo = await captureLiveSchoolPhoto(`School Check-Out (${visitUpdateSchool.name})`);
+    const photo = await captureLiveSchoolPhoto(`School Check-Out (${visitUpdateSchool.name})`, { requireFace: true });
     if (!photo) return;
 
     const nowTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
@@ -525,15 +552,14 @@ export default function App() {
 
   // Today's Allocated Target Locations derived from Real Assigned Schools
   const allocatedTargets = useMemo(() => {
-    const valid = (todaysAssignedSchools || []).filter((s) => typeof s.latitude === 'number' && typeof s.longitude === 'number');
-    if (valid.length > 0) {
-      return valid.map((s) => ({
+    if ((todaysAssignedSchools || []).length > 0) {
+      return todaysAssignedSchools.map((s) => ({
         id: s.id,
         name: s.name,
         campus: s.campus || 'Main Campus',
         address: s.address || s.campus || '',
-        latitude: s.latitude,
-        longitude: s.longitude,
+        latitude: typeof s.latitude === 'number' ? s.latitude : null,
+        longitude: typeof s.longitude === 'number' ? s.longitude : null,
         allowedRadiusMeters: s.allowedRadiusMeters || 500,
       }));
     }
@@ -560,11 +586,18 @@ export default function App() {
 
   // Attendance & Shift State (Real MongoDB Data Only)
   const [vehicle, setVehicle] = useState('BIKE');
+  const [vehicleNumberInput, setVehicleNumberInput] = useState('');
   const [isShiftActive, setIsShiftActive] = useState(false);
   const [startKm, setStartKm] = useState('');
   const [endKm, setEndKm] = useState('');
   const [startPhotoUri, setStartPhotoUri] = useState(null);
   const [endPhotoUri, setEndPhotoUri] = useState(null);
+  const [numberPlatePhotoUri, setNumberPlatePhotoUri] = useState(null);
+  const [numberPlatePhotoBase64, setNumberPlatePhotoBase64] = useState('');
+  const [startOdometerPhotoUri, setStartOdometerPhotoUri] = useState(null);
+  const [startOdometerPhotoBase64, setStartOdometerPhotoBase64] = useState('');
+  const [endOdometerPhotoUri, setEndOdometerPhotoUri] = useState(null);
+  const [endOdometerPhotoBase64, setEndOdometerPhotoBase64] = useState('');
   const [checkInTime, setCheckInTime] = useState('-');
   const [checkOutTime, setCheckOutTime] = useState('-');
   const [currentShiftId, setCurrentShiftId] = useState(null);
@@ -683,7 +716,25 @@ export default function App() {
       const { latitude, longitude } = location.coords;
       setCurrentCoords({ latitude, longitude });
 
-      if (!target || typeof target.latitude !== 'number' || typeof target.longitude !== 'number') {
+      let tLat = target?.latitude;
+      let tLon = target?.longitude;
+      if (target && target.id !== 'no-target' && (typeof tLat !== 'number' || typeof tLon !== 'number')) {
+        try {
+          const nomRes = await fetch(
+            `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(`${target.name}, ${target.campus || ''}, India`)}&format=json&limit=1`,
+            { headers: { 'User-Agent': 'TechnoSchoolFieldApp/1.0' } }
+          );
+          if (nomRes.ok) {
+            const nomData = await nomRes.json();
+            if (Array.isArray(nomData) && nomData.length > 0) {
+              tLat = parseFloat(nomData[0].lat);
+              tLon = parseFloat(nomData[0].lon);
+            }
+          }
+        } catch (_) {}
+      }
+
+      if (!target || typeof tLat !== 'number' || typeof tLon !== 'number') {
         setDistanceFromTargetMeters(0);
         setIsWithin500m(false);
         setIsLoadingLocation(false);
@@ -694,8 +745,8 @@ export default function App() {
       const dist = getHaversineDistance(
         latitude,
         longitude,
-        target.latitude,
-        target.longitude
+        tLat,
+        tLon
       );
       const roundedDist = Math.round(dist);
       setDistanceFromTargetMeters(roundedDist);
@@ -847,7 +898,7 @@ export default function App() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          imageBase64: 'data:image/jpeg;base64,' + photoBase64,
+          imageBase64: photoBase64.startsWith('data:image') ? photoBase64 : 'data:image/jpeg;base64,' + photoBase64,
         }),
       };
     } else {
@@ -876,8 +927,31 @@ export default function App() {
     return res.data;
   };
 
+  const captureLiveDutyPhoto = async (label, onCaptured) => {
+    const p = await captureLiveSchoolPhoto(label);
+    if (p) {
+      onCaptured(p.uri, p.base64);
+    }
+  };
+
   // 1. CAPTURE START SELFIE & VERIFY FACE -> COMPRESS TO 20KB -> AUTO CHECK-IN
   const handleCaptureStartOdometer = async () => {
+    if (!vehicleNumberInput.trim()) {
+      Alert.alert('Vehicle Number Required', `Please enter your ${vehicle} registration number first.`);
+      return;
+    }
+    if (!numberPlatePhotoUri) {
+      Alert.alert('Number Plate Photo Required', 'Please capture a live photo of your Bike/Car number plate first.');
+      return;
+    }
+    if (!startKm || isNaN(parseFloat(startKm))) {
+      Alert.alert('Start KM Required', 'Please enter your Starting Odometer KM reading first.');
+      return;
+    }
+    if (!startOdometerPhotoUri) {
+      Alert.alert('Start Odometer Photo Required', 'Please capture a live photo of your Starting KM odometer first.');
+      return;
+    }
     // STRICT 500M GEOFENCE ENFORCEMENT: Check-in ONLY allowed within 500m of Allocated School (e.g. Velammal Mogappair)
     if (!isWithin500m) {
       Alert.alert(
@@ -944,8 +1018,11 @@ export default function App() {
             repName: profile.name,
             employeeCode: profile.empCode,
             vehicle: vehicle,
+            vehicleNumber: vehicleNumberInput.trim().toUpperCase(),
             startKm: startKm.toString(),
             imageBase64: photoBase64 ? ('data:image/jpeg;base64,' + photoBase64) : undefined,
+            numberPlatePhotoBase64: numberPlatePhotoBase64 || undefined,
+            startOdometerPhotoBase64: startOdometerPhotoBase64 || undefined,
             latitude: currentCoords ? currentCoords.latitude.toString() : '13.0886',
             longitude: currentCoords ? currentCoords.longitude.toString() : '80.1748',
             distanceFromBaseMeters: distanceFromTargetMeters.toString(),
@@ -984,6 +1061,14 @@ export default function App() {
 
   // 2. CAPTURE END SELFIE & VERIFY FACE -> COMPRESS TO 20KB -> AUTO CHECK-OUT
   const handleCaptureEndOdometer = async () => {
+    if (!endKm || isNaN(parseFloat(endKm))) {
+      Alert.alert('End KM Required', 'Please enter your Ending Odometer KM reading first.');
+      return;
+    }
+    if (!endOdometerPhotoUri) {
+      Alert.alert('End Odometer Photo Required', 'Please capture a live photo of your Ending KM odometer first.');
+      return;
+    }
     const startNum = parseFloat(startKm) || 0;
     const endNum = parseFloat(endKm) || 0;
 
@@ -1051,6 +1136,7 @@ export default function App() {
             endKm: endKm.toString(),
             duration: finalDuration,
             imageBase64: photoBase64 ? ('data:image/jpeg;base64,' + photoBase64) : undefined,
+            endOdometerPhotoBase64: endOdometerPhotoBase64 || undefined,
           }),
         });
       } catch (uploadErr) {
@@ -1833,18 +1919,6 @@ export default function App() {
       {/* ========================================================================= */}
       {activeTab === 'ATTENDANCE' && (
         <ScrollView contentContainerStyle={styles.content}>
-          {/* Live Server Connection Indicator */}
-          <View style={[styles.serverStatusBar, serverStatus === 'ONLINE' ? styles.serverOnline : styles.serverOffline]}>
-            <Text style={styles.serverStatusText}>
-              {serverStatus === 'ONLINE'
-                ? `🟢 Server Connected: ${activeServerHost.replace('http://', '')} (MongoDB Atlas Live)`
-                : '🔴 Server Unreachable (Tap Check to test Wi-Fi)'}
-            </Text>
-            <TouchableOpacity onPress={checkServerHealth} style={styles.serverRetryBtn}>
-              <Text style={styles.serverRetryText}>🔄 Check</Text>
-            </TouchableOpacity>
-          </View>
-
           {/* Strict 500M Allocated Location Geofence Card */}
           <View style={[styles.geofenceCard, isWithin500m ? styles.geoCardPass : styles.geoCardAlert]}>
             <View style={styles.geoRow}>
@@ -1943,10 +2017,7 @@ export default function App() {
                   onPress={() => setVehicle('BIKE')}
                 >
                   <Text style={[styles.vehicleBtnTitle, vehicle === 'BIKE' && styles.textWhite]}>
-                    🏍️ Bike (₹3.50/KM)
-                  </Text>
-                  <Text style={[styles.vehicleBtnSub, vehicle === 'BIKE' && styles.textWhite]}>
-                    TN-09-CB-4412
+                    🏍️ Bike
                   </Text>
                 </TouchableOpacity>
 
@@ -1955,13 +2026,50 @@ export default function App() {
                   onPress={() => setVehicle('CAR')}
                 >
                   <Text style={[styles.vehicleBtnTitle, vehicle === 'CAR' && styles.textWhite]}>
-                    🚗 Car (₹8.00/KM)
-                  </Text>
-                  <Text style={[styles.vehicleBtnSub, vehicle === 'CAR' && styles.textWhite]}>
-                    TN-09-AX-9910
+                    🚗 Car
                   </Text>
                 </TouchableOpacity>
               </View>
+
+              <TextInput
+                style={[styles.kmInput, { marginTop: 10, marginBottom: 0 }]}
+                value={vehicleNumberInput}
+                onChangeText={setVehicleNumberInput}
+                autoCapitalize="characters"
+                placeholder={`Enter ${vehicle === 'BIKE' ? 'Bike' : 'Car'} Number (e.g. TN-09-AB-1234)`}
+              />
+
+              <TouchableOpacity
+                onPress={() =>
+                  captureLiveDutyPhoto(`${vehicle} Number Plate`, (uri, b64) => {
+                    setNumberPlatePhotoUri(uri);
+                    setNumberPlatePhotoBase64(b64);
+                  })
+                }
+                style={{
+                  marginTop: 10,
+                  backgroundColor: numberPlatePhotoUri ? '#ECFDF5' : '#F8FAFC',
+                  borderWidth: 1,
+                  borderColor: numberPlatePhotoUri ? '#10B981' : '#CBD5E1',
+                  borderStyle: 'dashed',
+                  borderRadius: 10,
+                  padding: 10,
+                  alignItems: 'center',
+                }}
+              >
+                {numberPlatePhotoUri ? (
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                    <Image source={{ uri: numberPlatePhotoUri }} style={{ width: 44, height: 44, borderRadius: 6 }} />
+                    <Text style={{ fontSize: 12, fontWeight: '800', color: '#065F46' }}>
+                      ✅ Live Number Plate Photo Captured (Tap to Retake)
+                    </Text>
+                  </View>
+                ) : (
+                  <Text style={{ fontSize: 12, fontWeight: '800', color: '#063B36' }}>
+                    📷 Capture Live {vehicle} Number Plate Photo (No Upload)
+                  </Text>
+                )}
+              </TouchableOpacity>
             </View>
           )}
 
@@ -1976,6 +2084,38 @@ export default function App() {
                 onChangeText={setStartKm}
                 placeholder="Enter Start KM (e.g. 45210.5)"
               />
+
+              <TouchableOpacity
+                onPress={() =>
+                  captureLiveDutyPhoto('Start Odometer KM', (uri, b64) => {
+                    setStartOdometerPhotoUri(uri);
+                    setStartOdometerPhotoBase64(b64);
+                  })
+                }
+                style={{
+                  marginBottom: 14,
+                  backgroundColor: startOdometerPhotoUri ? '#ECFDF5' : '#F8FAFC',
+                  borderWidth: 1,
+                  borderColor: startOdometerPhotoUri ? '#10B981' : '#CBD5E1',
+                  borderStyle: 'dashed',
+                  borderRadius: 10,
+                  padding: 10,
+                  alignItems: 'center',
+                }}
+              >
+                {startOdometerPhotoUri ? (
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                    <Image source={{ uri: startOdometerPhotoUri }} style={{ width: 44, height: 44, borderRadius: 6 }} />
+                    <Text style={{ fontSize: 12, fontWeight: '800', color: '#065F46' }}>
+                      ✅ Live Start KM Photo Captured (Tap to Retake)
+                    </Text>
+                  </View>
+                ) : (
+                  <Text style={{ fontSize: 12, fontWeight: '800', color: '#063B36' }}>
+                    📷 Capture Live Start KM Odometer Photo (No Upload)
+                  </Text>
+                )}
+              </TouchableOpacity>
 
               <Text style={styles.sectionLabel}>3. MANDATORY FACE SELFIE (FACE DETECTION)</Text>
               <TouchableOpacity
@@ -2016,6 +2156,38 @@ export default function App() {
                 onChangeText={setEndKm}
                 placeholder="Enter End KM (e.g. 45242.0)"
               />
+
+              <TouchableOpacity
+                onPress={() =>
+                  captureLiveDutyPhoto('End Odometer KM', (uri, b64) => {
+                    setEndOdometerPhotoUri(uri);
+                    setEndOdometerPhotoBase64(b64);
+                  })
+                }
+                style={{
+                  marginBottom: 14,
+                  backgroundColor: endOdometerPhotoUri ? '#ECFDF5' : '#FFF4EC',
+                  borderWidth: 1,
+                  borderColor: endOdometerPhotoUri ? '#10B981' : '#FDBA74',
+                  borderStyle: 'dashed',
+                  borderRadius: 10,
+                  padding: 10,
+                  alignItems: 'center',
+                }}
+              >
+                {endOdometerPhotoUri ? (
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                    <Image source={{ uri: endOdometerPhotoUri }} style={{ width: 44, height: 44, borderRadius: 6 }} />
+                    <Text style={{ fontSize: 12, fontWeight: '800', color: '#065F46' }}>
+                      ✅ Live End KM Photo Captured (Tap to Retake)
+                    </Text>
+                  </View>
+                ) : (
+                  <Text style={{ fontSize: 12, fontWeight: '800', color: '#C2410C' }}>
+                    📷 Capture Live End KM Odometer Photo (No Upload)
+                  </Text>
+                )}
+              </TouchableOpacity>
 
               <Text style={styles.sectionLabel}>MANDATORY FACE SELFIE (FOR CHECK-OUT)</Text>
               <TouchableOpacity
@@ -2711,17 +2883,19 @@ export default function App() {
                     ) : (
                       <>
                     <TouchableOpacity
+                      disabled={schoolVisitStates[sch.id]?.stage === 'CHECKED_IN'}
                       onPress={() => handleSchoolCheckIn(sch)}
                       style={{
                         flex: 1,
-                        backgroundColor: schoolVisitStates[sch.id]?.checkInTime ? '#065F46' : '#063B36',
+                        backgroundColor: schoolVisitStates[sch.id]?.stage === 'CHECKED_IN' || schoolVisitStates[sch.id]?.checkInTime ? '#065F46' : '#063B36',
+                        opacity: schoolVisitStates[sch.id]?.stage === 'CHECKED_IN' ? 0.65 : 1,
                         paddingVertical: 9,
                         borderRadius: 8,
                         alignItems: 'center',
                       }}
                     >
                       <Text style={{ color: '#FFFFFF', fontWeight: '800', fontSize: 11 }}>
-                        {schoolVisitStates[sch.id]?.checkInTime ? '✅ Checked In (Photo)' : '📷 School Check-In'}
+                        {schoolVisitStates[sch.id]?.stage === 'CHECKED_IN' || schoolVisitStates[sch.id]?.checkInTime ? '✅ Checked In' : '📷 School Check-In'}
                       </Text>
                     </TouchableOpacity>
                     <TouchableOpacity

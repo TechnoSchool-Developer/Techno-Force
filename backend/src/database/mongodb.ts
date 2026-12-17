@@ -345,6 +345,8 @@ export interface IPlannedSchool {
   campus: string;
   pincode?: string;
   area?: string;
+  latitude?: number;
+  longitude?: number;
   timeWindow: string;
   purpose: string;
   priority?: 'NORMAL' | 'HIGH' | 'CRITICAL' | 'DUTY_BASE';
@@ -409,6 +411,8 @@ const PlannedSchoolSchema = new mongoose.Schema<IPlannedSchool>(
     campus: { type: String, required: true },
     pincode: { type: String, default: '' },
     area: { type: String, default: '' },
+    latitude: { type: Number },
+    longitude: { type: Number },
     timeWindow: { type: String, default: '10:00 AM - 12:00 PM' },
     purpose: { type: String, required: true },
     priority: { type: String, default: 'NORMAL' },
