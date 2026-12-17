@@ -1911,7 +1911,7 @@ export default function App() {
       {/* ========================================================================= */}
       {activeTab === 'ATTENDANCE' && (
         <ScrollView contentContainerStyle={styles.content}>
-          {/* Duty GPS Status Card (Check-In/Out Allowed Anywhere; School Check-In Requires 200m) */}
+          {/* Duty GPS Status Card (Check-In/Out Allowed Anywhere) */}
           <View style={[styles.geofenceCard, styles.geoCardPass]}>
             <View style={styles.geoRow}>
               <Text style={styles.geoTitle}>
@@ -1921,40 +1921,9 @@ export default function App() {
                 <Text style={styles.refreshBtnText}>🔄 Refresh GPS</Text>
               </TouchableOpacity>
             </View>
-
-            <View style={styles.allocatedBox}>
-              <Text style={styles.allocatedLabel}>TODAY'S SCHEDULED SCHOOL:</Text>
-              <Text style={styles.allocatedSchoolName}>🏫 {effectiveTarget.name}</Text>
-              <Text style={styles.allocatedCampusText}>📍 {effectiveTarget.campus} • {effectiveTarget.address}</Text>
-            </View>
-
-            <Text style={styles.geoDesc}>
-              Distance to Selected School: <Text style={styles.boldText}>{distanceFromTargetMeters} meters</Text>
+            <Text style={[styles.geoSub, { color: '#065F46', fontWeight: 'bold', marginTop: 4 }]}>
+              ✅ Duty Check-In &amp; Check-Out allowed anywhere. Visit the Schools tab for 200m school check-ins.
             </Text>
-            <Text style={[styles.geoSub, { color: '#065F46', fontWeight: 'bold' }]}>
-              ✅ Duty Check-In &amp; Check-Out allowed anywhere. School Check-In requires within 200m.
-            </Text>
-
-            {/* Target Location Quick Selector */}
-            <View style={styles.targetSelectorRow}>
-              {allocatedTargets.map((t) => (
-                <TouchableOpacity
-                  key={t.id}
-                  style={[
-                    styles.targetChip,
-                    effectiveTarget.id === t.id && styles.targetChipActive,
-                  ]}
-                  onPress={() => handleSelectTarget(t)}
-                >
-                  <Text style={[
-                    styles.targetChipText,
-                    effectiveTarget.id === t.id && styles.targetChipTextActive,
-                  ]}>
-                    🏫 {t.name}
-                  </Text>
-                </TouchableOpacity>
-              ))}
-            </View>
           </View>
 
           {/* Live Active Duty Timer Card */}
