@@ -23,8 +23,8 @@ export default function App() {
 
   // 3-Role Authentication State (Employee: Isravel, Manager: Karthik Rajan, Super Admin: Arun Prasad)
   const [currentUser, setCurrentUser] = useState(null);
-  const [loginIdentifier, setLoginIdentifier] = useState('isravel@technoschool.com');
-  const [loginPassword, setLoginPassword] = useState('Isravel@123');
+  const [loginIdentifier, setLoginIdentifier] = useState('');
+  const [loginPassword, setLoginPassword] = useState('');
   const [loginError, setLoginError] = useState('');
   const [isLoggingIn, setIsLoggingIn] = useState(false);
 
@@ -461,7 +461,7 @@ export default function App() {
           setCurrentUser(json.data);
           fetchMonthlyGoal(h, json.data.employeeCode);
           fetchMobileSystemUsers(h);
-          if (json.data.role === 'MANAGER' || json.data.role === 'SUPER_ADMIN') {
+          if (json.data.role === 'SUPER_ADMIN') {
             setActiveTab('COMMAND');
           } else {
             setActiveTab('ATTENDANCE');
@@ -1692,40 +1692,15 @@ export default function App() {
               resizeMode="contain"
             />
             <Text style={{ fontSize: 11, fontWeight: '700', color: '#00796B', marginTop: 6, letterSpacing: 1 }}>
-              3-ROLE WORKFORCE LOGIN
+              WORKFORCE LOGIN
             </Text>
-          </View>
-
-          <Text style={{ fontSize: 11, fontWeight: '700', color: '#475569', marginBottom: 6 }}>QUICK ROLE SELECT</Text>
-          <View style={{ flexDirection: 'row', gap: 6, marginBottom: 14 }}>
-            <TouchableOpacity
-              onPress={() => { setLoginIdentifier('isravel@technoschool.com'); setLoginPassword('Isravel@123'); }}
-              style={{ flex: 1, backgroundColor: '#E0F2F1', paddingVertical: 8, borderRadius: 8, alignItems: 'center', borderWidth: 1, borderColor: '#80CBC4' }}
-            >
-              <Text style={{ fontSize: 11, fontWeight: '800', color: '#063B36' }}>👤 Employee</Text>
-              <Text style={{ fontSize: 10, color: '#00796B' }}>Isravel</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              onPress={() => { setLoginIdentifier('manager@technoschool.com'); setLoginPassword('Manager@123'); }}
-              style={{ flex: 1, backgroundColor: '#FEF3C7', paddingVertical: 8, borderRadius: 8, alignItems: 'center', borderWidth: 1, borderColor: '#FCD34D' }}
-            >
-              <Text style={{ fontSize: 11, fontWeight: '800', color: '#92400E' }}>🧑‍💼 Manager</Text>
-              <Text style={{ fontSize: 10, color: '#B45309' }}>Karthik</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              onPress={() => { setLoginIdentifier('admin@technoschool.com'); setLoginPassword('Admin@123'); }}
-              style={{ flex: 1, backgroundColor: '#FFEDD5', paddingVertical: 8, borderRadius: 8, alignItems: 'center', borderWidth: 1, borderColor: '#FDBA74' }}
-            >
-              <Text style={{ fontSize: 11, fontWeight: '800', color: '#9A3412' }}>👑 Admin</Text>
-              <Text style={{ fontSize: 10, color: '#C2410C' }}>Arun Prasad</Text>
-            </TouchableOpacity>
           </View>
 
           <Text style={{ fontSize: 11, fontWeight: '700', color: '#475569', marginBottom: 4 }}>EMAIL OR EMPLOYEE CODE</Text>
           <TextInput
             value={loginIdentifier}
             onChangeText={setLoginIdentifier}
-            placeholder="isravel@technoschool.com"
+            placeholder="Enter email or employee code"
             autoCapitalize="none"
             style={{ borderWidth: 1, borderColor: '#CBD5E1', borderRadius: 10, paddingHorizontal: 12, paddingVertical: 10, fontSize: 14, marginBottom: 12, backgroundColor: '#F8FAFC' }}
           />
@@ -1746,19 +1721,12 @@ export default function App() {
           <TouchableOpacity
             onPress={handleMobileLogin}
             disabled={isLoggingIn}
-            style={{ backgroundColor: '#009788', paddingVertical: 13, borderRadius: 10, alignItems: 'center', marginBottom: 12 }}
+            style={{ backgroundColor: '#009788', paddingVertical: 13, borderRadius: 10, alignItems: 'center', marginBottom: 4 }}
           >
             <Text style={{ color: '#FFFFFF', fontWeight: '800', fontSize: 14 }}>
               {isLoggingIn ? 'Signing In...' : '🚀 Sign In to Techno School'}
             </Text>
           </TouchableOpacity>
-
-          <View style={{ backgroundColor: '#F5F8F7', padding: 10, borderRadius: 8, borderWidth: 1, borderColor: '#CCFBF1' }}>
-            <Text style={{ fontSize: 10, fontWeight: '800', color: '#063B36', marginBottom: 2 }}>3 System Users Only:</Text>
-            <Text style={{ fontSize: 10, color: '#475569' }}>• Isravel: isravel@technoschool.com / Isravel@123</Text>
-            <Text style={{ fontSize: 10, color: '#475569' }}>• Manager: manager@technoschool.com / Manager@123</Text>
-            <Text style={{ fontSize: 10, color: '#475569' }}>• Super Admin: admin@technoschool.com / Admin@123</Text>
-          </View>
         </View>
       </SafeAreaView>
     );

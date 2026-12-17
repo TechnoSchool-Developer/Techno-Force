@@ -42,8 +42,8 @@ const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000';
 export default function DashboardPage() {
   // 3-Role Authentication State (Employee: Isravel | Manager: Karthik Rajan | Super Admin: Arun Prasad)
   const [currentUser, setCurrentUser] = useState<any | null>(null);
-  const [loginIdentifier, setLoginIdentifier] = useState('admin@technoschool.com');
-  const [loginPassword, setLoginPassword] = useState('Admin@123');
+  const [loginIdentifier, setLoginIdentifier] = useState('');
+  const [loginPassword, setLoginPassword] = useState('');
   const [loginError, setLoginError] = useState('');
   const [isLoggingIn, setIsLoggingIn] = useState(false);
 
@@ -983,42 +983,12 @@ export default function DashboardPage() {
           </div>
           <form onSubmit={handleLogin} className="p-6 space-y-4">
             <div>
-              <label className="block text-xs font-bold text-slate-600 uppercase mb-1">Quick Role Select</label>
-              <div className="grid grid-cols-3 gap-2">
-                <button
-                  type="button"
-                  onClick={() => { setLoginIdentifier('isravel@technoschool.com'); setLoginPassword('Isravel@123'); }}
-                  className="px-2 py-2 rounded-lg border border-teal-200 bg-teal-50 hover:bg-teal-100 text-[#063B36] text-xs font-bold transition"
-                >
-                  👤 Employee
-                  <span className="block text-[10px] font-normal text-teal-700">Isravel</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => { setLoginIdentifier('manager@technoschool.com'); setLoginPassword('Manager@123'); }}
-                  className="px-2 py-2 rounded-lg border border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-900 text-xs font-bold transition"
-                >
-                  🧑‍💼 Manager
-                  <span className="block text-[10px] font-normal text-amber-700">Karthik</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => { setLoginIdentifier('admin@technoschool.com'); setLoginPassword('Admin@123'); }}
-                  className="px-2 py-2 rounded-lg border border-orange-200 bg-orange-50 hover:bg-orange-100 text-orange-900 text-xs font-bold transition"
-                >
-                  👑 Super Admin
-                  <span className="block text-[10px] font-normal text-orange-700">Arun Prasad</span>
-                </button>
-              </div>
-            </div>
-
-            <div>
               <label className="block text-xs font-bold text-slate-600 uppercase mb-1">Email or Employee Code</label>
               <input
                 type="text"
                 value={loginIdentifier}
                 onChange={(e) => setLoginIdentifier(e.target.value)}
-                placeholder="e.g. isravel@technoschool.com or EMP-101"
+                placeholder="Enter email or employee code"
                 className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#009788]"
                 required
               />
@@ -1049,13 +1019,6 @@ export default function DashboardPage() {
             >
               {isLoggingIn ? 'Signing In...' : '🚀 Sign In to Techno School'}
             </button>
-
-            <div className="bg-[#F5F8F7] border border-teal-100 rounded-lg p-3 text-[11px] text-slate-600 space-y-1">
-              <p className="font-bold text-[#063B36]">System Credentials (3 Users Only):</p>
-              <p>• <b>Employee (Isravel):</b> isravel@technoschool.com / <span className="font-mono">Isravel@123</span></p>
-              <p>• <b>Manager (Karthik Rajan):</b> manager@technoschool.com / <span className="font-mono">Manager@123</span></p>
-              <p>• <b>Super Admin (Arun Prasad):</b> admin@technoschool.com / <span className="font-mono">Admin@123</span></p>
-            </div>
           </form>
         </div>
       </div>
