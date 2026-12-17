@@ -32,7 +32,7 @@ export interface CompressedImageResult {
 }
 
 /**
- * Compresses an uploaded image strictly to ~50 KB (or below 50 KB)
+ * Compresses an uploaded image strictly to <= 20 KB
  * for storage in the local disk and MongoDB database documents.
  */
 export async function compressImageTo50Kb(
@@ -40,29 +40,24 @@ export async function compressImageTo50Kb(
   subFolder: 'odometer' | 'selfie' | 'receipts' | 'schools',
   prefix: string = 'img'
 ): Promise<CompressedImageResult> {
-  const targetMaxBytes = 50 * 1024; // 51,200 bytes (50 KB target)
+  const targetMaxBytes = 20 * 1024; // 20,480 bytes (20 KB strict limit)
 
-  // Step 1: Initial compression at 560px width/height (ideal for biometric & mobile preview)
-  let quality = 70;
+  const steps = [
+    { size: 480, quality: 50 },
+    { size: 360, quality: 40 },
+    { size: 280, quality: 32 },
+    { size: 220, quality: 25 },
+  ];
+
   let compressedBuffer = await sharp(buffer)
-    .resize(560, 560, { fit: 'inside', withoutEnlargement: true })
-    .webp({ quality, effort: 4 })
+    .resize(steps[0].size, steps[0].size, { fit: 'inside', withoutEnlargement: true })
+    .webp({ quality: steps[0].quality, effort: 4 })
     .toBuffer();
 
-  // Step 2: If exceeds 50 KB, dynamically lower quality & resolution until <= 50 KB
-  if (compressedBuffer.length > targetMaxBytes) {
-    quality = 55;
+  for (let i = 1; i < steps.length && compressedBuffer.length > targetMaxBytes; i++) {
     compressedBuffer = await sharp(buffer)
-      .resize(480, 480, { fit: 'inside', withoutEnlargement: true })
-      .webp({ quality, effort: 5 })
-      .toBuffer();
-  }
-
-  if (compressedBuffer.length > targetMaxBytes) {
-    quality = 40;
-    compressedBuffer = await sharp(buffer)
-      .resize(400, 400, { fit: 'inside', withoutEnlargement: true })
-      .webp({ quality, effort: 6 })
+      .resize(steps[i].size, steps[i].size, { fit: 'inside', withoutEnlargement: true })
+      .webp({ quality: steps[i].quality, effort: 6 })
       .toBuffer();
   }
 

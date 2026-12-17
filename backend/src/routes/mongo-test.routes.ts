@@ -1548,6 +1548,15 @@ router.post('/school-visits/check-in', async (req: Request, res: Response) => {
         await closedVisit.save();
       }
 
+      let compressedInB64 = schoolCheckInPhotoBase64 || '';
+      if (compressedInB64) {
+        try {
+          const rawB64 = String(compressedInB64).replace(/^data:image\/\w+;base64,/, '');
+          const c = await compressImageTo50Kb(Buffer.from(rawB64, 'base64'), 'schools', `school_in_${empCode}`);
+          compressedInB64 = c.base64Data;
+        } catch (_) {}
+      }
+
       log = new SchoolVisitLogModel({
         schoolId,
         schoolName,
@@ -1561,12 +1570,20 @@ router.post('/school-visits/check-in', async (req: Request, res: Response) => {
         outcomeTag: 'CHECK_IN',
         geofenceStatus: geofenceStatus || 'Within 500m (Verified)',
         schoolCheckInTime: nowTime,
-        schoolCheckInPhotoBase64: schoolCheckInPhotoBase64 || '',
+        schoolCheckInPhotoBase64: compressedInB64,
         visitStage: 'CHECKED_IN',
       });
     } else {
       log.schoolCheckInTime = nowTime;
-      if (schoolCheckInPhotoBase64) log.schoolCheckInPhotoBase64 = schoolCheckInPhotoBase64;
+      if (schoolCheckInPhotoBase64) {
+        try {
+          const rawB64 = String(schoolCheckInPhotoBase64).replace(/^data:image\/\w+;base64,/, '');
+          const c = await compressImageTo50Kb(Buffer.from(rawB64, 'base64'), 'schools', `school_in_${empCode}`);
+          log.schoolCheckInPhotoBase64 = c.base64Data;
+        } catch (_) {
+          log.schoolCheckInPhotoBase64 = schoolCheckInPhotoBase64;
+        }
+      }
     }
 
     await log.save();
@@ -1728,7 +1745,15 @@ router.post('/school-visits/check-out', async (req: Request, res: Response) => {
     log.contactPhone = contactPhone || '';
     log.otherDetails = otherDetails || '';
     log.schoolCheckOutTime = nowTime;
-    if (schoolCheckOutPhotoBase64) log.schoolCheckOutPhotoBase64 = schoolCheckOutPhotoBase64;
+    if (schoolCheckOutPhotoBase64) {
+      try {
+        const rawB64 = String(schoolCheckOutPhotoBase64).replace(/^data:image\/\w+;base64,/, '');
+        const c = await compressImageTo50Kb(Buffer.from(rawB64, 'base64'), 'schools', `school_out_${empCode}`);
+        log.schoolCheckOutPhotoBase64 = c.base64Data;
+      } catch (_) {
+        log.schoolCheckOutPhotoBase64 = schoolCheckOutPhotoBase64;
+      }
+    }
     if (geofenceStatus) log.geofenceStatus = geofenceStatus;
     log.isAutoCheckout = Boolean(isAutoCheckout);
     log.visitStage = 'COMPLETED';
@@ -2138,7 +2163,7 @@ router.get('/users', async (req: Request, res: Response) => {
  */
 router.post('/users', async (req: Request, res: Response) => {
   try {
-    const { name, employeeCode, email, password, role, phone, territory, monthlyTarget } = req.body;
+    const { name, employeeCode, email, password, role, phone, territory, monthlyTarget, assignedManagerCode, assignedManagerName } = req.body;
     if (!name || !employeeCode || !email || !password || !role) {
       return res.status(400).json({
         success: false,
@@ -2171,6 +2196,8 @@ router.post('/users', async (req: Request, res: Response) => {
       role,
       phone: phone || '+91 98400 00000',
       territory: territory || 'Chennai Region',
+      assignedManagerCode: assignedManagerCode || '',
+      assignedManagerName: assignedManagerName || '',
       deviceUuid: `DEV-${String(employeeCode).trim().toUpperCase()}`,
       monthlyTarget: monthlyTarget || (role !== 'SUPER_ADMIN' ? '60 Schools / 30 Orders Confirmed' : 'Corporate Governance'),
       vehicles: role !== 'SUPER_ADMIN' ? [{ vehicleType: 'BIKE', registrationNumber: 'TN-09-TS-0001', ratePerKm: 3.5 }] : [],

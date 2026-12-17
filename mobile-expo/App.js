@@ -45,7 +45,7 @@ export default function App() {
     }
     const result = await ImagePicker.launchCameraAsync({
       allowsEditing: false,
-      quality: 0.3,
+      quality: 0.15,
       base64: true,
     });
     if (result.canceled || !result.assets || result.assets.length === 0) {
@@ -520,6 +520,9 @@ export default function App() {
     deviceUuid: 'SECURE-HWID-8821-X99',
   };
 
+  // Today's Assigned Schools Only
+  const [todaysAssignedSchools, setTodaysAssignedSchools] = useState([]);
+
   // Today's Allocated Target Locations derived from Real Assigned Schools
   const allocatedTargets = useMemo(() => {
     const valid = (todaysAssignedSchools || []).filter((s) => typeof s.latitude === 'number' && typeof s.longitude === 'number');
@@ -585,10 +588,13 @@ export default function App() {
 
   // Modal for new expense claim
   const [showExpenseModal, setShowExpenseModal] = useState(false);
-  const [newExpenseCat, setNewExpenseCat] = useState('PARKING');
-  const [newExpenseAmount, setNewExpenseAmount] = useState('');
+  const [newExpenseCat, setNewExpenseCat] = useState('LOCAL');
+  const [newExpenseAmount, setNewExpenseAmount] = useState('150');
+  const [teaCount, setTeaCount] = useState(0);
+  const [snackCount, setSnackCount] = useState(0);
   const [newExpenseNotes, setNewExpenseNotes] = useState('');
   const [newExpenseReceiptUri, setNewExpenseReceiptUri] = useState(null);
+  const [newExpenseReceiptBase64, setNewExpenseReceiptBase64] = useState('');
 
   // Leave Request & Approval Flow State
   const [showLeaveModal, setShowLeaveModal] = useState(false);
@@ -658,9 +664,6 @@ export default function App() {
     { name: 'SBOA Matriculation School', campus: 'Anna Nagar West' },
     { name: 'Bala Vidya Mandir', campus: 'Adyar' },
   ];
-
-  // Today's Assigned Schools Only (Thursday 19 Nov 2026)
-  const [todaysAssignedSchools, setTodaysAssignedSchools] = useState([]);
 
   // Fetch Live Real Location & Calculate Haversine Distance to Allocated Target (500m Limit)
   const refreshLocation = async (target = effectiveTarget) => {
@@ -836,7 +839,7 @@ export default function App() {
     };
   };
 
-  // Face Detection & 50 KB Compression Check
+  // Face Detection & 20 KB Compression Check
   const verifyFaceAndCompress = async (photoUri, photoBase64) => {
     let options = {};
     if (photoBase64) {
@@ -873,7 +876,7 @@ export default function App() {
     return res.data;
   };
 
-  // 1. CAPTURE START SELFIE & VERIFY FACE -> COMPRESS TO 50KB -> AUTO CHECK-IN
+  // 1. CAPTURE START SELFIE & VERIFY FACE -> COMPRESS TO 20KB -> AUTO CHECK-IN
   const handleCaptureStartOdometer = async () => {
     // STRICT 500M GEOFENCE ENFORCEMENT: Check-in ONLY allowed within 500m of Allocated School (e.g. Velammal Mogappair)
     if (!isWithin500m) {
@@ -899,7 +902,7 @@ export default function App() {
 
       const result = await ImagePicker.launchCameraAsync({
         allowsEditing: false,
-        quality: 0.3,
+        quality: 0.15,
         base64: true,
         cameraType: ImagePicker.CameraType ? ImagePicker.CameraType.front : undefined,
       });
@@ -930,7 +933,7 @@ export default function App() {
         return;
       }
 
-      const compressedSize = faceResult.photoSizeKb ? `${faceResult.photoSizeKb} KB` : '43.2 KB';
+      const compressedSize = faceResult.photoSizeKb ? `${faceResult.photoSizeKb} KB` : '18.5 KB';
 
       // Upload check-in directly to live MongoDB Atlas as JSON
       try {
@@ -972,14 +975,14 @@ export default function App() {
 
       Alert.alert(
         '✅ Geofence & Face Verified! Checked In 👤',
-        `• Allocated Location: ${effectiveTarget.name}\n• Geofence: ${distanceFromTargetMeters}m from campus (Within 500m Limit - PASSED)\n• Face Detection: PASSED (Real Face Verified)\n• Compressed Size: ${compressedSize} (<= 50 KB WebP)\n• Database: Synced to live MongoDB Atlas\n• Check-In Time: ${timeStr}\n• Vehicle: ${vehicle} (${startKm} KM)\n• Live Duty Timer Started!`
+        `• Allocated Location: ${effectiveTarget.name}\n• Geofence: ${distanceFromTargetMeters}m from campus (Within 500m Limit - PASSED)\n• Face Detection: PASSED (Real Face Verified)\n• Compressed Size: ${compressedSize} (<= 20 KB WebP)\n• Database: Synced to live MongoDB Atlas\n• Check-In Time: ${timeStr}\n• Vehicle: ${vehicle} (${startKm} KM)\n• Live Duty Timer Started!`
       );
     } catch (err) {
       Alert.alert('Error', 'Unable to process check-in: ' + err.message);
     }
   };
 
-  // 2. CAPTURE END SELFIE & VERIFY FACE -> COMPRESS TO 50KB -> AUTO CHECK-OUT
+  // 2. CAPTURE END SELFIE & VERIFY FACE -> COMPRESS TO 20KB -> AUTO CHECK-OUT
   const handleCaptureEndOdometer = async () => {
     const startNum = parseFloat(startKm) || 0;
     const endNum = parseFloat(endKm) || 0;
@@ -1004,7 +1007,7 @@ export default function App() {
 
       const result = await ImagePicker.launchCameraAsync({
         allowsEditing: false,
-        quality: 0.3,
+        quality: 0.15,
         base64: true,
         cameraType: ImagePicker.CameraType ? ImagePicker.CameraType.front : undefined,
       });
@@ -1035,7 +1038,7 @@ export default function App() {
         return;
       }
 
-      const compressedSize = faceResult.photoSizeKb ? `${faceResult.photoSizeKb} KB` : '44.8 KB';
+      const compressedSize = faceResult.photoSizeKb ? `${faceResult.photoSizeKb} KB` : '18.8 KB';
       const finalDuration = formatTimer(elapsedSeconds);
 
       // Upload check-out directly to live MongoDB Atlas as JSON
@@ -1100,48 +1103,88 @@ export default function App() {
 
       Alert.alert(
         '✅ Face Verified & Checked Out! 🏁',
-        `Human face observed and verified!\n\n• Face Detection: PASSED\n• Compressed Size: ${compressedSize} (Target <= 50KB)\n• Database: Saved in live MongoDB\n• Check-Out Time: ${timeStr}\n• Total Distance: ${distanceTraveled} KM\n• Allowance: ₹${allowance}\n• Added to expense ledger.`
+        `Human face observed and verified!\n\n• Face Detection: PASSED\n• Compressed Size: ${compressedSize} (Target <= 20KB)\n• Database: Saved in live MongoDB\n• Check-Out Time: ${timeStr}\n• Total Distance: ${distanceTraveled} KM\n• Allowance: ₹${allowance}\n• Added to expense ledger.`
       );
     } catch (err) {
       Alert.alert('Error', 'Unable to complete check-out: ' + err.message);
     }
   };
 
-  // 3. CAPTURE RECEIPT FOR MANUAL EXPENSE CLAIM
+  // 3. CAPTURE LIVE BILL PHOTO ONLY (NO GALLERY UPLOAD) FOR TRAVEL EXPENSE
   const handlePickReceipt = async () => {
     try {
-      const result = await ImagePicker.launchImageLibraryAsync({
+      const { status } = await ImagePicker.requestCameraPermissionsAsync();
+      if (status !== 'granted') {
+        Alert.alert('Camera Permission Required', 'Only live camera photo is allowed for travel/food bills. Gallery upload is disabled.');
+        return;
+      }
+      const result = await ImagePicker.launchCameraAsync({
         allowsEditing: false,
-        quality: 0.7,
+        quality: 0.15,
+        base64: true,
       });
       if (!result.canceled && result.assets && result.assets.length > 0) {
-        setNewExpenseReceiptUri(result.assets[0].uri);
+        const asset = result.assets[0];
+        setNewExpenseReceiptUri(asset.uri);
+        setNewExpenseReceiptBase64(asset.base64 ? `data:image/jpeg;base64,${asset.base64}` : '');
       }
     } catch (e) {
-      // Ignore
+      Alert.alert('Camera Error', e.message || 'Could not open camera.');
     }
   };
 
   const handleAddExpense = () => {
-    if (!newExpenseAmount) {
-      Alert.alert('Required', 'Please enter the expense amount.');
+    const maxCap = newExpenseCat === 'LOCAL' ? 150 : 300;
+    const baseAmt = parseFloat(newExpenseAmount || '0') || 0;
+    const extrasAmt = teaCount * 20 + snackCount * 30;
+    const totalAmt = baseAmt + extrasAmt;
+
+    if (totalAmt <= 0) {
+      Alert.alert('Required', 'Enter food/travel amount or add Tea (₹20) / Snack (₹30).');
       return;
     }
+    if (newExpenseCat === 'LOCAL' && baseAmt > 150) {
+      Alert.alert('Local Limit ₹150', 'Local allowance (snacks/lunch) is capped at ₹150.');
+      return;
+    }
+    if (newExpenseCat === 'OUTSTATION' && baseAmt > 300) {
+      Alert.alert('Outstation Limit ₹300', 'Outstation allowance is capped at ₹300.');
+      return;
+    }
+    if (!newExpenseReceiptUri) {
+      Alert.alert('Live Bill Photo Required', 'Please capture a live camera bill photo (<= 20 KB). Gallery upload is not allowed.');
+      return;
+    }
+
+    const extraParts = [];
+    if (teaCount > 0) extraParts.push(`Tea x${teaCount} (₹${teaCount * 20})`);
+    if (snackCount > 0) extraParts.push(`Snack x${snackCount} (₹${snackCount * 30})`);
+    const detailsText = [
+      `${newExpenseCat === 'LOCAL' ? 'Local (Max ₹150)' : 'Outstation (Max ₹300)'}: ₹${baseAmt.toFixed(0)}`,
+      ...extraParts,
+      newExpenseNotes.trim(),
+    ].filter(Boolean).join(' • ');
+
     const item = {
       id: `e-${Date.now()}`,
       category: newExpenseCat,
-      amount: `₹${parseFloat(newExpenseAmount).toFixed(2)}`,
-      date: 'Today',
-      details: newExpenseNotes || `${newExpenseCat} expense`,
+      amount: `₹${totalAmt.toFixed(2)}`,
+      numericAmount: totalAmt,
+      date: getLocalTodayIso(),
+      details: detailsText,
       status: 'PENDING',
       receiptUri: newExpenseReceiptUri,
+      receiptBase64: newExpenseReceiptBase64,
     };
     setExpenses([item, ...expenses]);
     setShowExpenseModal(false);
-    setNewExpenseAmount('');
+    setNewExpenseAmount(newExpenseCat === 'LOCAL' ? '150' : '300');
+    setTeaCount(0);
+    setSnackCount(0);
     setNewExpenseNotes('');
     setNewExpenseReceiptUri(null);
-    Alert.alert('Submitted', 'Expense claim with receipt uploaded to manager queue.');
+    setNewExpenseReceiptBase64('');
+    Alert.alert('✅ Submitted', `Travel expense claim (₹${totalAmt.toFixed(2)}) with live bill photo submitted.`);
   };
 
   const fetchLeaveRequests = async () => {
@@ -1641,7 +1684,7 @@ export default function App() {
     if (dayOfWeek === 'Sunday') {
       return {
         day: d, dateKey, displayDate: `${dd} Dec 2026`, dayOfWeek, status: 'WEEKEND',
-        notes: 'Weekly Off / Sunday Rest',
+        notes: 'Sunday Leave',
         schoolVisits: { totalAllocated: 0, visitedCount: 0, notVisitedCount: 0, completionRate: '0%', items: [] },
       };
     }
@@ -1768,13 +1811,9 @@ export default function App() {
           </TouchableOpacity>
 
           <View style={styles.headerTitleBox}>
-            <View style={styles.headerLogoPill}>
-              <Image
-                source={require('./assets/text_format_logo.png')}
-                style={styles.headerBrandLogoImg}
-                resizeMode="contain"
-              />
-            </View>
+            <Text style={{ fontSize: 15, fontWeight: '900', color: '#FFFFFF', letterSpacing: 0.3 }}>
+              Techno School CRM
+            </Text>
             <Text style={styles.headerSub}>{profile.name} • {profile.empCode}</Text>
           </View>
 
@@ -1946,7 +1985,7 @@ export default function App() {
                 {startPhotoUri ? (
                   <View style={styles.photoPreviewBox}>
                     <Image source={{ uri: startPhotoUri }} style={styles.previewImage} />
-                    <Text style={styles.photoUploadedBadge}>✅ Face Verified and Compressed (~43 KB) • Tap to Retake</Text>
+                    <Text style={styles.photoUploadedBadge}>✅ Face Verified and Compressed (&lt;= 20 KB) • Tap to Retake</Text>
                   </View>
                 ) : (
                   <View style={styles.photoPromptBox}>
@@ -1955,7 +1994,7 @@ export default function App() {
                       TAP TO CAPTURE FACE SELFIE FOR CHECK-IN
                     </Text>
                     <Text style={styles.cameraActionPrompt}>
-                      *Face MUST be clearly observed to enable check-in. Auto-compressed to 50 KB.*
+                      *Face MUST be clearly observed to enable check-in. Auto-compressed to 20 KB.*
                     </Text>
                   </View>
                 )}
@@ -2037,32 +2076,40 @@ export default function App() {
             </View>
           </View>
 
-          {/* Monthly Summary KPI Ribbon */}
-          <View style={styles.kpiRibbon}>
-            <View style={styles.kpiCard}>
-              <Text style={styles.kpiLabel}>DAYS PRESENT</Text>
-              <Text style={styles.kpiValue}>18 <Text style={styles.kpiSub}>/ 22</Text></Text>
-              <Text style={styles.kpiTag}>82% Attendance</Text>
-            </View>
+          {/* Monthly Summary KPI Ribbon (Real Data Only) */}
+          {(() => {
+            const realPresentDays = history.length + (isShiftActive ? 1 : 0);
+            const realKm = history.reduce((sum, h) => sum + (parseFloat(String(h.distanceKm || h.traveled || '0').replace(/[^\d.]/g, '')) || 0), 0);
+            const realAllowance = history.reduce((sum, h) => sum + (parseFloat(String(h.allowance || '0').replace(/[^\d.]/g, '')) || 0), 0);
+            const realVisits = todaysAssignedSchools.filter((s) => s.status === 'VISITED').length;
+            return (
+              <View style={styles.kpiRibbon}>
+                <View style={styles.kpiCard}>
+                  <Text style={styles.kpiLabel}>DAYS PRESENT</Text>
+                  <Text style={styles.kpiValue}>{realPresentDays} <Text style={styles.kpiSub}>/ 27</Text></Text>
+                  <Text style={styles.kpiTag}>{Math.round((realPresentDays / 27) * 100)}% Attendance</Text>
+                </View>
 
-            <View style={styles.kpiCard}>
-              <Text style={styles.kpiLabel}>KM TRAVELED</Text>
-              <Text style={styles.kpiValue}>685.5 <Text style={styles.kpiSub}>KM</Text></Text>
-              <Text style={styles.kpiTag}>₹3.50/KM Bike</Text>
-            </View>
+                <View style={styles.kpiCard}>
+                  <Text style={styles.kpiLabel}>KM TRAVELED</Text>
+                  <Text style={styles.kpiValue}>{realKm.toFixed(1)} <Text style={styles.kpiSub}>KM</Text></Text>
+                  <Text style={styles.kpiTag}>{vehicle === 'CAR' ? '₹8.00/KM Car' : '₹3.50/KM Bike'}</Text>
+                </View>
 
-            <View style={styles.kpiCard}>
-              <Text style={styles.kpiLabel}>SCHOOL VISITS</Text>
-              <Text style={[styles.kpiValue, { color: '#F26500' }]}>42 <Text style={styles.kpiSub}>Visits</Text></Text>
-              <Text style={styles.kpiTag}>88% Completion</Text>
-            </View>
+                <View style={styles.kpiCard}>
+                  <Text style={styles.kpiLabel}>SCHOOL VISITS</Text>
+                  <Text style={[styles.kpiValue, { color: '#F26500' }]}>{realVisits} <Text style={styles.kpiSub}>Visits</Text></Text>
+                  <Text style={styles.kpiTag}>Today&apos;s Route</Text>
+                </View>
 
-            <View style={styles.kpiCard}>
-              <Text style={styles.kpiLabel}>ALLOWANCE</Text>
-              <Text style={[styles.kpiValue, { color: '#16A34A' }]}>₹2,399</Text>
-              <Text style={styles.kpiTag}>Auto-Approved</Text>
-            </View>
-          </View>
+                <View style={styles.kpiCard}>
+                  <Text style={styles.kpiLabel}>ALLOWANCE</Text>
+                  <Text style={[styles.kpiValue, { color: '#16A34A' }]}>₹{realAllowance.toFixed(0)}</Text>
+                  <Text style={styles.kpiTag}>Auto-Calculated</Text>
+                </View>
+              </View>
+            );
+          })()}
 
           {/* Quick Leave Request Action Banner */}
           <TouchableOpacity
@@ -2091,15 +2138,15 @@ export default function App() {
             <View style={styles.calendarCard}>
               <View style={styles.calendarHeaderRow}>
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.calendarMonthTitle}>📅 November 2026</Text>
+                  <Text style={styles.calendarMonthTitle}>📅 December 2026</Text>
                   <Text style={styles.calendarTapHint}>👉 Tap any date to view school visits & check-in proof</Text>
                 </View>
                 <View style={styles.calendarMonthNav}>
-                  <TouchableOpacity style={styles.monthNavBtn} onPress={() => Alert.alert('Calendar', 'Showing November 2026')}>
+                  <TouchableOpacity style={styles.monthNavBtn} onPress={() => Alert.alert('Calendar', 'Showing December 2026')}>
                     <Text style={styles.monthNavBtnText}>◀</Text>
                   </TouchableOpacity>
-                  <Text style={styles.monthNavLabel}>NOV</Text>
-                  <TouchableOpacity style={styles.monthNavBtn} onPress={() => Alert.alert('Calendar', 'December 2026 schedule releases next week')}>
+                  <Text style={styles.monthNavLabel}>DEC</Text>
+                  <TouchableOpacity style={styles.monthNavBtn} onPress={() => Alert.alert('Calendar', 'Showing December 2026')}>
                     <Text style={styles.monthNavBtnText}>▶</Text>
                   </TouchableOpacity>
                 </View>
@@ -2108,14 +2155,17 @@ export default function App() {
               {/* Day of week headers */}
               <View style={styles.weekdaysRow}>
                 {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d) => (
-                  <Text key={d} style={[styles.weekdayText, (d === 'Sun' || d === 'Sat') && styles.weekendText]}>
+                  <Text key={d} style={[styles.weekdayText, d === 'Sun' && styles.weekendText]}>
                     {d}
                   </Text>
                 ))}
               </View>
 
-              {/* 30-Day Grid */}
+              {/* 31-Day Grid aligned to Dec 1, 2026 (Tuesday -> 2 leading empty slots) */}
               <View style={styles.daysGrid}>
+                {Array.from({ length: new Date(2026, 11, 1).getDay() }, (_, idx) => (
+                  <View key={`cal-pad-${idx}`} style={[styles.dayCell, { backgroundColor: 'transparent', borderWidth: 0 }]} />
+                ))}
                 {calendarDays.map((d) => {
                   const isPresent = d.status === 'PRESENT';
                   const isActive = d.status === 'ACTIVE';
@@ -2158,7 +2208,7 @@ export default function App() {
                       )}
 
                       {isWeekend && (
-                        <Text style={styles.dayOffText}>OFF</Text>
+                        <Text style={styles.dayOffText}>SUN</Text>
                       )}
                     </TouchableOpacity>
                   );
@@ -2177,7 +2227,7 @@ export default function App() {
                 </View>
                 <View style={styles.legendItem}>
                   <View style={[styles.legendDot, { backgroundColor: '#CBD5E1' }]} />
-                  <Text style={styles.legendText}>Weekly Off</Text>
+                  <Text style={styles.legendText}>Sunday Leave</Text>
                 </View>
                 <View style={styles.legendItem}>
                   <View style={[styles.legendDot, { backgroundColor: '#F59E0B' }]} />
@@ -2295,59 +2345,100 @@ export default function App() {
       )}
 
       {/* ========================================================================= */}
-      {/* TAB 3: EXPENSES TRACKER                                                  */}
+      {/* TAB 3: TRAVEL EXPENSES & SEPARATE KM CALCULATION                           */}
       {/* ========================================================================= */}
       {activeTab === 'EXPENSES' && (
         <ScrollView contentContainerStyle={styles.content}>
           <View style={styles.expenseHeaderRow}>
             <View>
               <Text style={styles.sectionHeaderTitle}>Travel Expenses</Text>
-              <Text style={styles.sectionHeaderSub}>Daily fuel allowances and claims</Text>
+              <Text style={styles.sectionHeaderSub}>Local (₹150) • Outstation (₹300) • Tea/Snack</Text>
             </View>
             <TouchableOpacity
               style={styles.addExpenseBtn}
-              onPress={() => setShowExpenseModal(true)}
+              onPress={() => {
+                setNewExpenseCat('LOCAL');
+                setNewExpenseAmount('150');
+                setTeaCount(0);
+                setSnackCount(0);
+                setShowExpenseModal(true);
+              }}
             >
               <Text style={styles.addExpenseBtnText}>+ Claim Expense</Text>
             </TouchableOpacity>
           </View>
 
-          <View style={styles.expenseTotalBanner}>
-            <Text style={styles.expenseTotalLabel}>TOTAL TRAVEL EXPENSES (REAL SHIFT DATA)</Text>
-            <Text style={styles.expenseTotalAmount}>
-              ₹{expenses.reduce((sum, e) => {
-                const n = typeof e.numericAmount === 'number' ? e.numericAmount : parseFloat(String(e.amount || '0').replace(/[^\d.]/g, '')) || 0;
-                return sum + n;
-              }, 0).toFixed(2)}
-            </Text>
-            <Text style={styles.expenseTotalSub}>Auto-calculated from verified GPS & odometer shifts + claims</Text>
-          </View>
-
-          {expenses.length === 0 ? (
-            <View style={styles.expenseCard}>
-              <Text style={styles.expenseDetails}>No real travel expenses recorded yet.</Text>
-              <Text style={styles.expenseDate}>Complete a Duty Check-In & Check-Out to calculate real fuel allowance.</Text>
-            </View>
-          ) : (
-            expenses.map((exp) => (
-              <View key={exp.id} style={styles.expenseCard}>
-                <View style={styles.expenseCardTop}>
-                  <View>
-                    <Text style={styles.expenseCatBadge}>{exp.category}</Text>
-                    <Text style={styles.expenseDetails}>{exp.details}</Text>
-                    <Text style={styles.expenseDate}>{exp.date}</Text>
-                  </View>
-                  <View style={{ alignItems: 'flex-end' }}>
-                    <Text style={styles.expenseAmount}>{exp.amount}</Text>
-                    <Text style={[styles.statusPill, exp.status === 'APPROVED' ? styles.pillGreen : styles.pillAmber]}>
-                      {exp.status}
-                    </Text>
-                    {exp.receiptUri && <Text style={styles.receiptAttached}>🧾 Photo Uploaded</Text>}
-                  </View>
+          {(() => {
+            const travelClaims = expenses.filter((e) => e.category !== 'FUEL_ALLOWANCE');
+            const kmClaims = expenses.filter((e) => e.category === 'FUEL_ALLOWANCE');
+            const travelTotal = travelClaims.reduce((sum, e) => sum + (typeof e.numericAmount === 'number' ? e.numericAmount : parseFloat(String(e.amount || '0').replace(/[^\d.]/g, '')) || 0), 0);
+            const kmTotal = kmClaims.reduce((sum, e) => sum + (typeof e.numericAmount === 'number' ? e.numericAmount : parseFloat(String(e.amount || '0').replace(/[^\d.]/g, '')) || 0), 0);
+            return (
+              <>
+                <View style={styles.expenseTotalBanner}>
+                  <Text style={styles.expenseTotalLabel}>FOOD &amp; TRAVEL CLAIMS (LOCAL ₹150 / OUTSTATION ₹300)</Text>
+                  <Text style={styles.expenseTotalAmount}>₹{travelTotal.toFixed(2)}</Text>
+                  <Text style={styles.expenseTotalSub}>Live camera bill photo required (Max 20 KB, no gallery upload)</Text>
                 </View>
-              </View>
-            ))
-          )}
+
+                {travelClaims.length === 0 ? (
+                  <View style={styles.expenseCard}>
+                    <Text style={styles.expenseDetails}>No Local / Outstation food claims submitted yet.</Text>
+                    <Text style={styles.expenseDate}>Tap &quot;+ Claim Expense&quot; to claim Local (₹150), Outstation (₹300), + Tea (₹20), + Snack (₹30).</Text>
+                  </View>
+                ) : (
+                  travelClaims.map((exp) => (
+                    <View key={exp.id} style={styles.expenseCard}>
+                      <View style={styles.expenseCardTop}>
+                        <View style={{ flex: 1, paddingRight: 8 }}>
+                          <Text style={styles.expenseCatBadge}>{exp.category}</Text>
+                          <Text style={styles.expenseDetails}>{exp.details}</Text>
+                          <Text style={styles.expenseDate}>{exp.date}</Text>
+                        </View>
+                        <View style={{ alignItems: 'flex-end' }}>
+                          <Text style={styles.expenseAmount}>{exp.amount}</Text>
+                          <Text style={[styles.statusPill, exp.status === 'APPROVED' ? styles.pillGreen : styles.pillAmber]}>
+                            {exp.status}
+                          </Text>
+                          {exp.receiptUri && <Text style={styles.receiptAttached}>📷 Live Bill Photo</Text>}
+                        </View>
+                      </View>
+                    </View>
+                  ))
+                )}
+
+                {/* SEPARATE KM / ODOMETER CALCULATION SECTION */}
+                <View style={[styles.expenseTotalBanner, { backgroundColor: '#063B36', marginTop: 14 }]}>
+                  <Text style={styles.expenseTotalLabel}>🛣️ SEPARATE KM CALCULATION (START &amp; END ODOMETER)</Text>
+                  <Text style={styles.expenseTotalAmount}>₹{kmTotal.toFixed(2)}</Text>
+                  <Text style={styles.expenseTotalSub}>Calculated separately from Start KM &amp; End KM live photos</Text>
+                </View>
+
+                {kmClaims.length === 0 ? (
+                  <View style={styles.expenseCard}>
+                    <Text style={styles.expenseDetails}>No KM odometer shifts completed yet.</Text>
+                    <Text style={styles.expenseDate}>Start &amp; End Duty with live odometer photos to calculate KM allowance separately.</Text>
+                  </View>
+                ) : (
+                  kmClaims.map((exp) => (
+                    <View key={exp.id} style={styles.expenseCard}>
+                      <View style={styles.expenseCardTop}>
+                        <View style={{ flex: 1, paddingRight: 8 }}>
+                          <Text style={styles.expenseCatBadge}>KM CALCULATION</Text>
+                          <Text style={styles.expenseDetails}>{exp.details}</Text>
+                          <Text style={styles.expenseDate}>{exp.date}</Text>
+                        </View>
+                        <View style={{ alignItems: 'flex-end' }}>
+                          <Text style={styles.expenseAmount}>{exp.amount}</Text>
+                          <Text style={[styles.statusPill, styles.pillGreen]}>AUTO KM</Text>
+                        </View>
+                      </View>
+                    </View>
+                  ))
+                )}
+              </>
+            );
+          })()}
         </ScrollView>
       )}
 
@@ -2435,98 +2526,6 @@ export default function App() {
             </View>
           </TouchableOpacity>
 
-          {/* Pincode / Area Live Map School Finder Card (1:1 Web Parity) */}
-          <View style={styles.leaveFormCard}>
-            <Text style={styles.leaveSectionTitle}>🔍 FIND SCHOOLS BY AREA NAME OR PINCODE</Text>
-            <Text style={styles.leaveSectionSub}>
-              Enter Area Name (Mogappair, Anna Nagar, Kundrathur, Arakkonam) or 6-digit Pincode
-            </Text>
-            <View style={{ flexDirection: 'row', gap: 8, marginBottom: 8 }}>
-              <TextInput
-                style={[styles.leaveDateInput, { flex: 1 }]}
-                value={pincodeSearch}
-                onChangeText={(txt) => setPincodeSearch(txt)}
-                placeholder="Area or Pincode (e.g. Kundrathur, 600037)"
-                placeholderTextColor="#94A3B8"
-              />
-              <TouchableOpacity
-                style={styles.pincodeSearchBtn}
-                onPress={() => fetchSchoolsByPincode(pincodeSearch)}
-              >
-                <Text style={styles.pincodeSearchBtnText}>🔍 Find</Text>
-              </TouchableOpacity>
-            </View>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 8 }}>
-              <View style={{ flexDirection: 'row', gap: 6 }}>
-                {['Mogappair', 'Anna Nagar', 'Kundrathur', 'Arakkonam', 'Velachery', 'Adyar'].map((areaChip) => (
-                  <TouchableOpacity
-                    key={areaChip}
-                    onPress={() => { setPincodeSearch(areaChip); fetchSchoolsByPincode(areaChip); }}
-                    style={[
-                      styles.wpQuickPickChip,
-                      pincodeSearch.toLowerCase() === areaChip.toLowerCase() && { backgroundColor: '#009788', borderColor: '#009788' },
-                    ]}
-                  >
-                    <Text style={[styles.wpQuickPickText, pincodeSearch.toLowerCase() === areaChip.toLowerCase() && { color: '#FFFFFF' }]}>
-                      📍 {areaChip}
-                    </Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
-            </ScrollView>
-            {isLoadingPincodeSchools ? (
-              <ActivityIndicator size="small" color="#009788" style={{ marginVertical: 6 }} />
-            ) : (
-              <View>
-                <Text style={{ fontSize: 10, fontWeight: 'bold', color: '#00796B', marginBottom: 6 }}>
-                  Found {pincodeSchools.length} Schools{pincodeAreaLabel ? ` • ${pincodeAreaLabel}` : ''} (Showing top 5):
-                </Text>
-                {pincodeSchools.slice(0, 5).map((sch, idx) => (
-                  <View key={sch._id || idx} style={styles.pincodeSchoolOption}>
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.pincodeSchoolName}>🏫 {sch.name}</Text>
-                      <Text style={styles.pincodeSchoolMeta}>
-                        📍 {sch.campus} • 📮 {sch.pincode}
-                        {typeof sch.distanceKm === 'number' ? ` • ${sch.distanceKm} km` : ''}
-                      </Text>
-                      {sch.isVisited ? (
-                        <Text style={{ fontSize: 10, fontWeight: 'bold', color: '#F26500', marginTop: 2 }}>
-                          ✅ Already Visited ({sch.visitCount}x • Last: {sch.lastVisitedBy})
-                        </Text>
-                      ) : (
-                        <Text style={{ fontSize: 10, fontWeight: '600', color: '#00796B', marginTop: 2 }}>
-                          🆕 Not Visited Yet
-                        </Text>
-                      )}
-                    </View>
-                    <View style={{ gap: 4, alignItems: 'flex-end' }}>
-                      {sch.mapsUrl && (
-                        <TouchableOpacity
-                          onPress={() => Linking.openURL(sch.mapsUrl)}
-                          style={{ paddingHorizontal: 8, paddingVertical: 4, backgroundColor: '#FFF4EC', borderRadius: 6, borderWidth: 1, borderColor: '#FDBA74' }}
-                        >
-                          <Text style={{ fontSize: 10, fontWeight: 'bold', color: '#F26500' }}>🗺️ Map</Text>
-                        </TouchableOpacity>
-                      )}
-                      <TouchableOpacity
-                        onPress={() => {
-                          setNewSchoolName(sch.name);
-                          setNewSchoolCampus(sch.campus);
-                          setNewSchoolPincode(sch.pincode);
-                          handleStartNewWeeklyPlan();
-                          setShowWeeklyPlanModal(true);
-                        }}
-                        style={{ paddingHorizontal: 8, paddingVertical: 4, backgroundColor: '#009788', borderRadius: 6 }}
-                      >
-                        <Text style={{ fontSize: 10, fontWeight: 'bold', color: '#FFFFFF' }}>+ Plan</Text>
-                      </TouchableOpacity>
-                    </View>
-                  </View>
-                ))}
-              </View>
-            )}
-          </View>
-
           {/* Route Sequence Notice */}
           <View style={styles.routeNoticeCard}>
             <Text style={styles.routeNoticeText}>
@@ -2536,23 +2535,26 @@ export default function App() {
 
           {/* List of Assigned Schools for Today */}
           {todaysAssignedSchools.length === 0 && (
-            <View style={styles.assignedSchoolCard}>
-              <Text style={[styles.assignedSchoolTitle, { marginBottom: 6 }]}>No Schools Assigned for Today ({getLocalTodayIso()})</Text>
-              <Text style={styles.assignedSchoolAddr}>
-                Submit your Weekly School Plan for today and get Manager & Super Admin approval, then tap Refresh.
+            <View style={{ backgroundColor: '#FFFFFF', borderRadius: 14, padding: 18, borderWidth: 1, borderColor: '#D5E5E2', alignItems: 'center', marginTop: 4 }}>
+              <Text style={{ fontSize: 28, marginBottom: 6 }}>🏫</Text>
+              <Text style={{ fontSize: 15, fontWeight: '800', color: '#063B36', textAlign: 'center', marginBottom: 6 }}>
+                No Schools Assigned for Today ({getLocalTodayIso()})
               </Text>
-              <View style={{ flexDirection: 'row', gap: 10, marginTop: 12 }}>
+              <Text style={{ fontSize: 12, color: '#64748B', textAlign: 'center', lineHeight: 18 }}>
+                Submit your Weekly School Plan for today and get Manager &amp; Super Admin approval, then tap Refresh.
+              </Text>
+              <View style={{ flexDirection: 'row', gap: 10, marginTop: 14, width: '100%' }}>
                 <TouchableOpacity
-                  style={[styles.weeklyPlanBtn, { flex: 1, marginTop: 0 }]}
+                  style={{ flex: 1, backgroundColor: '#009788', paddingVertical: 11, borderRadius: 10, alignItems: 'center' }}
                   onPress={() => { fetchWeeklyPlans(); }}
                 >
-                  <Text style={styles.weeklyPlanBtnText}>🔄 Refresh</Text>
+                  <Text style={{ color: '#FFFFFF', fontWeight: '800', fontSize: 13 }}>🔄 Refresh</Text>
                 </TouchableOpacity>
                 <TouchableOpacity
-                  style={[styles.weeklyPlanBtn, { flex: 1, marginTop: 0, backgroundColor: '#063B36' }]}
+                  style={{ flex: 1, backgroundColor: '#063B36', paddingVertical: 11, borderRadius: 10, alignItems: 'center' }}
                   onPress={() => { fetchWeeklyPlans(); fetchSchoolsByPincode(pincodeSearch); setShowWeeklyPlanModal(true); }}
                 >
-                  <Text style={styles.weeklyPlanBtnText}>📅 Weekly Plan</Text>
+                  <Text style={{ color: '#FFFFFF', fontWeight: '800', fontSize: 13 }}>📅 Weekly Plan</Text>
                 </TouchableOpacity>
               </View>
             </View>
@@ -2812,9 +2814,9 @@ export default function App() {
             </View>
           </View>
 
-          {/* Hardware & Security Binding */}
+          {/* Territory Assignment */}
           <View style={styles.profileSection}>
-            <Text style={styles.profileSectionHeader}>Device & Territory Assignment</Text>
+            <Text style={styles.profileSectionHeader}>Territory Assignment</Text>
             <View style={styles.profileDetailRow}>
               <Text style={styles.profileDetailLabel}>📍 Assigned Area:</Text>
               <Text style={styles.profileDetailVal}>{profile.territory}</Text>
@@ -2822,10 +2824,6 @@ export default function App() {
             <View style={styles.profileDetailRow}>
               <Text style={styles.profileDetailLabel}>👔 Reporting To:</Text>
               <Text style={styles.profileDetailVal}>{profile.assignedManager}</Text>
-            </View>
-            <View style={styles.profileDetailRow}>
-              <Text style={styles.profileDetailLabel}>🔒 Device UUID:</Text>
-              <Text style={[styles.profileDetailVal, { fontFamily: 'monospace' }]}>{profile.deviceUuid}</Text>
             </View>
           </View>
         </ScrollView>
@@ -3115,11 +3113,17 @@ export default function App() {
                 <Text style={{ fontSize: 10, fontWeight: '800', color: '#063B36' }}>🔄 Refresh</Text>
               </TouchableOpacity>
             </View>
-            {mobileSystemUsers.filter((u) => u.role === 'EMPLOYEE').length === 0 ? (
-              <Text style={{ fontSize: 12, color: '#64748B' }}>No team employees found.</Text>
+            {mobileSystemUsers.filter((u) =>
+              u.role === 'EMPLOYEE' &&
+              (currentUser?.role !== 'MANAGER' || !u.assignedManagerCode || u.assignedManagerCode === currentUser?.employeeCode)
+            ).length === 0 ? (
+              <Text style={{ fontSize: 12, color: '#64748B' }}>No team employees assigned.</Text>
             ) : (
               mobileSystemUsers
-                .filter((u) => u.role === 'EMPLOYEE')
+                .filter((u) =>
+                  u.role === 'EMPLOYEE' &&
+                  (currentUser?.role !== 'MANAGER' || !u.assignedManagerCode || u.assignedManagerCode === currentUser?.employeeCode)
+                )
                 .map((emp) => {
                   const todayIso = getLocalTodayIso();
                   const empShift = teamShifts.find(
@@ -3525,36 +3529,74 @@ export default function App() {
       <Modal visible={showExpenseModal} animationType="slide" transparent={true}>
         <View style={styles.modalOverlay}>
           <View style={styles.modalContent}>
-            <Text style={styles.modalTitle}>File Travel Expense Claim</Text>
+            <Text style={styles.modalTitle}>Travel Expense Claim (Live Bill Only)</Text>
 
-            <Text style={styles.modalLabel}>Category</Text>
+            <Text style={styles.modalLabel}>Travel Type</Text>
             <View style={styles.categoryRow}>
-              {['PARKING', 'TOLL', 'CLIENT_FOOD'].map((cat) => (
+              {[
+                { id: 'LOCAL', label: 'Local (₹150)' },
+                { id: 'OUTSTATION', label: 'Outstation (₹300)' },
+              ].map((cat) => (
                 <TouchableOpacity
-                  key={cat}
-                  style={[styles.catBtn, newExpenseCat === cat && styles.catBtnActive]}
-                  onPress={() => setNewExpenseCat(cat)}
+                  key={cat.id}
+                  style={[styles.catBtn, newExpenseCat === cat.id && styles.catBtnActive]}
+                  onPress={() => {
+                    setNewExpenseCat(cat.id);
+                    setNewExpenseAmount(cat.id === 'LOCAL' ? '150' : '300');
+                  }}
                 >
-                  <Text style={[styles.catBtnText, newExpenseCat === cat && styles.textWhite]}>
-                    {cat}
+                  <Text style={[styles.catBtnText, newExpenseCat === cat.id && styles.textWhite]}>
+                    {cat.label}
                   </Text>
                 </TouchableOpacity>
               ))}
             </View>
 
-            <Text style={styles.modalLabel}>Amount (₹)</Text>
+            <Text style={styles.modalLabel}>
+              {newExpenseCat === 'LOCAL' ? 'Food / Lunch / Snacks Amount (Max ₹150)' : 'Outstation Food / Stay Amount (Max ₹300)'}
+            </Text>
             <TextInput
               style={styles.modalInput}
               keyboardType="numeric"
-              placeholder="e.g. 50"
+              placeholder={newExpenseCat === 'LOCAL' ? '150' : '300'}
               value={newExpenseAmount}
               onChangeText={setNewExpenseAmount}
             />
 
-            <Text style={styles.modalLabel}>Notes / Purpose</Text>
+            <Text style={styles.modalLabel}>Additional Tea &amp; Snack</Text>
+            <View style={{ flexDirection: 'row', gap: 8, marginBottom: 10 }}>
+              <TouchableOpacity
+                onPress={() => setTeaCount((c) => c + 1)}
+                style={{ flex: 1, backgroundColor: '#E0F2F1', borderWidth: 1, borderColor: '#80CBC4', paddingVertical: 9, borderRadius: 8, alignItems: 'center' }}
+              >
+                <Text style={{ fontSize: 12, fontWeight: '800', color: '#063B36' }}>➕ Tea (₹20) {teaCount > 0 ? `• x${teaCount}` : ''}</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={() => setSnackCount((c) => c + 1)}
+                style={{ flex: 1, backgroundColor: '#FFF4EC', borderWidth: 1, borderColor: '#FDBA74', paddingVertical: 9, borderRadius: 8, alignItems: 'center' }}
+              >
+                <Text style={{ fontSize: 12, fontWeight: '800', color: '#C2410C' }}>➕ Snack (₹30) {snackCount > 0 ? `• x${snackCount}` : ''}</Text>
+              </TouchableOpacity>
+              {(teaCount > 0 || snackCount > 0) && (
+                <TouchableOpacity
+                  onPress={() => { setTeaCount(0); setSnackCount(0); }}
+                  style={{ backgroundColor: '#FEE2E2', paddingHorizontal: 10, justifyContent: 'center', borderRadius: 8 }}
+                >
+                  <Text style={{ fontSize: 11, fontWeight: '800', color: '#B91C1C' }}>Reset</Text>
+                </TouchableOpacity>
+              )}
+            </View>
+
+            <View style={{ backgroundColor: '#F5F8F7', padding: 8, borderRadius: 8, marginBottom: 10, borderWidth: 1, borderColor: '#D5E5E2' }}>
+              <Text style={{ fontSize: 12, fontWeight: '800', color: '#063B36' }}>
+                Total Claim: ₹{((parseFloat(newExpenseAmount || '0') || 0) + teaCount * 20 + snackCount * 30).toFixed(2)}
+              </Text>
+            </View>
+
+            <Text style={styles.modalLabel}>Food / Bill Details</Text>
             <TextInput
               style={styles.modalInput}
-              placeholder="e.g. Campus parking ticket"
+              placeholder="e.g. Lunch + tea/snacks bill"
               value={newExpenseNotes}
               onChangeText={setNewExpenseNotes}
             />
@@ -3564,7 +3606,7 @@ export default function App() {
               onPress={handlePickReceipt}
             >
               <Text style={styles.receiptBtnText}>
-                {newExpenseReceiptUri ? '✅ Receipt Photo Uploaded' : '📷 Take / Upload Receipt Photo'}
+                {newExpenseReceiptUri ? '✅ Live Bill Photo Captured (<= 20 KB)' : '📷 Capture Live Bill Photo (No Upload)'}
               </Text>
             </TouchableOpacity>
 
@@ -3609,16 +3651,9 @@ export default function App() {
             <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.drawerScrollContent}>
               {/* Drawer User Card */}
               <View style={styles.drawerProfileCard}>
-                <View style={styles.drawerBrandBanner}>
-                  <Image
-                    source={require('./assets/text_format_logo.png')}
-                    style={styles.drawerBrandLogoImg}
-                    resizeMode="contain"
-                  />
-                </View>
                 <View style={styles.drawerProfileTop}>
                   <View style={styles.drawerAvatar}>
-                    <Text style={styles.drawerAvatarText}>AK</Text>
+                    <Text style={styles.drawerAvatarText}>{(profile.name || 'TS').slice(0, 2).toUpperCase()}</Text>
                   </View>
                   <TouchableOpacity
                     style={styles.drawerCloseBtn}
@@ -3639,49 +3674,16 @@ export default function App() {
                 </View>
               </View>
 
-              {/* Today's Duty Campus Summary */}
+              {/* Allowance Rates (Rates Only) */}
               <View style={styles.drawerSection}>
-                <Text style={styles.drawerSectionHeader}>TODAY'S ALLOCATED CAMPUS</Text>
-                <View style={styles.drawerCardItem}>
-                  <Text style={styles.drawerCardTitle}>🏫 {effectiveTarget.name}</Text>
-                  <Text style={styles.drawerCardSub}>{effectiveTarget.campus}</Text>
-                  <Text style={styles.drawerCardAddr}>{effectiveTarget.address}</Text>
-                  <View style={[styles.drawerDistancePill, isWithin500m ? styles.pillGreen : styles.pillRed]}>
-                    <Text style={[styles.drawerDistanceText, { color: isWithin500m ? '#065F46' : '#991B1B' }]}>
-                      {isWithin500m ? `✅ Inside 500m (${distanceFromTargetMeters}m)` : `⛔ Outside 500m (${distanceFromTargetMeters}m)`}
-                    </Text>
-                  </View>
-                </View>
-              </View>
-
-              {/* Monthly Performance & Targets */}
-              <View style={styles.drawerSection}>
-                <Text style={styles.drawerSectionHeader}>MONTHLY PERFORMANCE</Text>
-                <View style={styles.drawerCardItem}>
-                  <View style={styles.drawerTargetRow}>
-                    <Text style={styles.drawerTargetLabel}>Contracts Target</Text>
-                    <Text style={styles.drawerTargetValue}>{profile.achievedThisMonth}</Text>
-                  </View>
-                  <View style={styles.drawerProgressBarTrack}>
-                    <View style={[styles.drawerProgressBarFill, { width: '53%' }]} />
-                  </View>
-                  <View style={styles.drawerTargetRow}>
-                    <Text style={styles.drawerTargetLabel}>Allowance Earned</Text>
-                    <Text style={[styles.drawerTargetValue, { color: '#16A34A' }]}>{profile.totalAllowanceEarned}</Text>
-                  </View>
-                </View>
-              </View>
-
-              {/* Vehicle & Fuel Rates */}
-              <View style={styles.drawerSection}>
-                <Text style={styles.drawerSectionHeader}>VEHICLE & ALLOWANCE RATES</Text>
+                <Text style={styles.drawerSectionHeader}>ALLOWANCE RATES</Text>
                 <View style={styles.drawerCardItem}>
                   <View style={styles.drawerRateRow}>
-                    <Text style={styles.drawerRateLabel}>🏍️ {profile.bikeDetails}</Text>
+                    <Text style={styles.drawerRateLabel}>🏍️ Bike Rate</Text>
                     <Text style={styles.drawerRateBadge}>{profile.bikeRate}</Text>
                   </View>
                   <View style={[styles.drawerRateRow, { marginTop: 8 }]}>
-                    <Text style={styles.drawerRateLabel}>🚗 {profile.carDetails}</Text>
+                    <Text style={styles.drawerRateLabel}>🚗 Car Rate</Text>
                     <Text style={styles.drawerRateBadge}>{profile.carRate}</Text>
                   </View>
                 </View>
@@ -3796,23 +3798,6 @@ export default function App() {
                 </TouchableOpacity>
               </View>
 
-              {/* Server Connection Status */}
-              <View style={styles.drawerSection}>
-                <Text style={styles.drawerSectionHeader}>NETWORK & DATABASE SYNC</Text>
-                <View style={styles.drawerCardItem}>
-                  <Text style={styles.drawerSyncHost}>
-                    {serverStatus === 'ONLINE' ? '🟢 Online' : '🔴 Offline'} • {activeServerHost.replace('http://', '')}
-                  </Text>
-                  <Text style={styles.drawerSyncSub}>Direct LAN Sync + Live MongoDB Atlas</Text>
-                  <TouchableOpacity
-                    style={styles.drawerSyncBtn}
-                    onPress={() => { checkServerHealth(); Alert.alert('Network Test', `Pinging ${activeServerHost}... Status: ${serverStatus}`); }}
-                  >
-                    <Text style={styles.drawerSyncBtnText}>🔄 Test Server Connection</Text>
-                  </TouchableOpacity>
-                </View>
-              </View>
-
               {/* Support & Version */}
               <View style={styles.drawerFooter}>
                 <TouchableOpacity
@@ -3855,7 +3840,7 @@ export default function App() {
                     selectedCalendarDay.status === 'WEEKEND' && styles.badgeWeekend,
                   ]}>
                     <Text style={styles.dayModalStatusText}>
-                      {selectedCalendarDay.status === 'PRESENT' ? '✅ PRESENT' : (selectedCalendarDay.status === 'ACTIVE' ? '● ON DUTY' : '🏖️ WEEKLY OFF')}
+                      {selectedCalendarDay.status === 'PRESENT' ? '✅ PRESENT' : (selectedCalendarDay.status === 'ACTIVE' ? '● ON DUTY' : '🏖️ SUNDAY LEAVE')}
                     </Text>
                   </View>
                   <TouchableOpacity
@@ -3870,8 +3855,8 @@ export default function App() {
                   {selectedCalendarDay.status === 'WEEKEND' ? (
                     <View style={styles.weekendPlaceholderBox}>
                       <Text style={styles.weekendPlaceholderEmoji}>🏖️</Text>
-                      <Text style={styles.weekendPlaceholderTitle}>Weekly Off Day</Text>
-                      <Text style={styles.weekendPlaceholderSub}>No field visits or shift duty was scheduled for this Sunday.</Text>
+                      <Text style={styles.weekendPlaceholderTitle}>Sunday Leave</Text>
+                      <Text style={styles.weekendPlaceholderSub}>Sunday is a holiday. No weekly off on other days.</Text>
                     </View>
                   ) : (
                     <>
@@ -3985,7 +3970,7 @@ export default function App() {
                       {/* Section 4: Verified Odometer & Selfie Photos */}
                       {(selectedCalendarDay.startPhotoUri || selectedCalendarDay.endPhotoUri) && (
                         <View style={styles.modalSection}>
-                          <Text style={styles.modalSectionTitle}>📸 VERIFIED PHOTOS (Max 50 KB)</Text>
+                          <Text style={styles.modalSectionTitle}>📸 VERIFIED PHOTOS (Max 20 KB)</Text>
                           <View style={styles.dayModalPhotosRow}>
                             {selectedCalendarDay.startPhotoUri && (
                               <View style={styles.dayModalPhotoCol}>

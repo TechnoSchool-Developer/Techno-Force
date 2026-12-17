@@ -175,6 +175,8 @@ export interface IUser {
   password?: string;
   role: string;
   territory: string;
+  assignedManagerCode?: string;
+  assignedManagerName?: string;
   deviceUuid: string;
   monthlyTarget: string;
   vehicles: Array<{
@@ -193,6 +195,8 @@ const UserSchema = new mongoose.Schema<IUser>(
     password: { type: String },
     role: { type: String, default: 'EMPLOYEE' },
     territory: { type: String, default: 'North Chennai' },
+    assignedManagerCode: { type: String, default: '' },
+    assignedManagerName: { type: String, default: '' },
     deviceUuid: { type: String, required: true },
     monthlyTarget: { type: String, default: '80 Schools / 30 Orders Confirmed' },
     vehicles: [

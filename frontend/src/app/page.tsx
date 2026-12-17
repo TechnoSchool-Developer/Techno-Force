@@ -814,8 +814,8 @@ export default function DashboardPage() {
   // Sample Expenses Data
   const [expenses, setExpenses] = useState<any[]>([]);
 
-  // Strictly 1 Field Sales Employee (Isravel) + Manager & Super Admin (3 Users Total)
-  const teamMembers = [
+  // Field Sales Team Roster (Both Employee & Manager from Live MongoDB Users)
+  const defaultAttendanceMembers = [
     {
       id: 'tm-1',
       name: 'Isravel',
@@ -827,9 +827,47 @@ export default function DashboardPage() {
       area: 'North Chennai (600037)',
       schools: 80,
       status: 'ON_FIELD',
-      visitsToday: 2,
+      visitsToday: 0,
+    },
+    {
+      id: 'tm-2',
+      name: 'Karthik Rajan',
+      code: 'MGR-201',
+      phone: '+91 98402 20101',
+      email: 'manager@technoschool.com',
+      role: 'MANAGER',
+      vehicle: 'Bike / Car',
+      area: 'Chennai Region',
+      schools: 0,
+      status: 'ON_FIELD',
+      visitsToday: 0,
     },
   ];
+  const liveFieldUsers = (systemUsers || []).filter((u: any) => {
+    if (u.role !== 'EMPLOYEE' && u.role !== 'MANAGER') return false;
+    if (currentUser?.role === 'MANAGER') {
+      return (
+        u.employeeCode === currentUser.employeeCode ||
+        (u.role === 'EMPLOYEE' && (!u.assignedManagerCode || u.assignedManagerCode === currentUser.employeeCode))
+      );
+    }
+    return true; // SUPER_ADMIN sees all employees and managers
+  });
+  const teamMembers = liveFieldUsers.length > 0
+    ? liveFieldUsers.map((u: any, idx: number) => ({
+        id: u._id || `tm-${idx + 1}`,
+        name: u.name,
+        code: u.employeeCode,
+        phone: u.phone || '-',
+        email: u.email || '-',
+        role: u.role,
+        vehicle: u.vehicles?.[0]?.registrationNumber ? `${u.vehicles[0].vehicleType} (${u.vehicles[0].registrationNumber})` : 'Bike / Car',
+        area: u.territory || 'Chennai Region',
+        schools: 80,
+        status: 'ON_FIELD',
+        visitsToday: 0,
+      }))
+    : defaultAttendanceMembers;
 
   const systemThreeUsers = [
     { name: 'Isravel', code: 'EMP-101', role: 'EMPLOYEE', email: 'isravel@technoschool.com', area: 'North Chennai (600037)', phone: '+91 98401 10101' },
@@ -1028,10 +1066,10 @@ export default function DashboardPage() {
   return (
     <div className="flex h-screen w-full bg-[#F5F8F7] overflow-hidden">
       {/* Sidebar Navigation — Official Techno School Deep Teal */}
-      <aside className="w-64 bg-[#063B36] text-white flex flex-col justify-between shrink-0 shadow-xl select-none">
+      <aside className="w-64 bg-white text-slate-800 border-r border-slate-200 flex flex-col justify-between shrink-0 shadow-sm select-none">
         <div>
-          <div className="p-4 border-b border-teal-800/70">
-            <div className="bg-white rounded-xl p-2.5 shadow-sm border border-teal-100/20">
+          <div className="p-4 border-b border-slate-200 bg-white">
+            <div className="bg-white rounded-xl p-2">
               <img
                 src="/images/text_format_logo.png"
                 alt="Techno School — Education Redefined"
@@ -1039,7 +1077,7 @@ export default function DashboardPage() {
               />
             </div>
             <div className="flex items-center justify-between mt-2.5 px-1">
-              <p className="text-[11px] font-semibold text-teal-200/90 tracking-wide truncate">
+              <p className="text-[11px] font-bold text-[#063B36] tracking-wide truncate">
                 {currentUser.name}
               </p>
               <span className="text-[10px] font-bold bg-[#F26500] text-white px-2 py-0.5 rounded-full shrink-0">
@@ -1055,10 +1093,10 @@ export default function DashboardPage() {
                 className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg font-medium text-sm transition ${
                   activeTab === 'DASHBOARD'
                     ? 'bg-[#009788] text-white shadow-sm border-l-4 border-[#F26500]'
-                    : 'text-teal-100/80 hover:bg-teal-900/60 hover:text-white'
+                    : 'text-[#063B36] hover:bg-teal-50'
                 }`}
               >
-                <TrendingUp className="w-4 h-4 text-[#FF8A3D]" /> Live Dashboard
+                <TrendingUp className={`w-4 h-4 ${activeTab === 'DASHBOARD' ? 'text-white' : 'text-[#F26500]'}`} /> Live Dashboard
               </button>
             )}
 
@@ -1068,7 +1106,7 @@ export default function DashboardPage() {
                 className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg font-medium text-sm transition ${
                   activeTab === 'RADAR'
                     ? 'bg-[#009788] text-white shadow-sm border-l-4 border-[#F26500]'
-                    : 'text-teal-100/80 hover:bg-teal-900/60 hover:text-white'
+                    : 'text-[#063B36] hover:bg-teal-50'
                 }`}
               >
                 <MapPin className="w-4 h-4" /> Live Radar Map
@@ -1081,7 +1119,7 @@ export default function DashboardPage() {
                 className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg font-medium text-sm transition ${
                   activeTab === 'ATTENDANCE'
                     ? 'bg-[#009788] text-white shadow-sm border-l-4 border-[#F26500]'
-                    : 'text-teal-100/80 hover:bg-teal-900/60 hover:text-white'
+                    : 'text-[#063B36] hover:bg-teal-50'
                 }`}
               >
                 <CheckCircle2 className="w-4 h-4" /> Attendance & Shifts
@@ -1094,10 +1132,10 @@ export default function DashboardPage() {
                 className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg font-medium text-sm transition ${
                   activeTab === 'FRAUD'
                     ? 'bg-[#009788] text-white shadow-sm border-l-4 border-[#F26500]'
-                    : 'text-teal-100/80 hover:bg-teal-900/60 hover:text-white'
+                    : 'text-[#063B36] hover:bg-teal-50'
                 }`}
               >
-                <ShieldAlert className="w-4 h-4 text-rose-400" /> Fraud & Malpractice
+                <ShieldAlert className={`w-4 h-4 ${activeTab === 'FRAUD' ? 'text-white' : 'text-rose-500'}`} /> Fraud & Malpractice
                 {alerts.length > 0 && (
                   <span className="ml-auto bg-rose-600 text-white text-xs px-2 py-0.5 rounded-full font-bold">{alerts.length}</span>
                 )}
@@ -1110,7 +1148,7 @@ export default function DashboardPage() {
                 className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg font-medium text-sm transition ${
                   activeTab === 'EXPENSES'
                     ? 'bg-[#009788] text-white shadow-sm border-l-4 border-[#F26500]'
-                    : 'text-teal-100/80 hover:bg-teal-900/60 hover:text-white'
+                    : 'text-[#063B36] hover:bg-teal-50'
                 }`}
               >
                 <Receipt className="w-4 h-4" /> Travel Expenses
@@ -1123,7 +1161,7 @@ export default function DashboardPage() {
                 className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg font-medium text-sm transition ${
                   activeTab === 'TEAM'
                     ? 'bg-[#009788] text-white shadow-sm border-l-4 border-[#F26500]'
-                    : 'text-teal-100/80 hover:bg-teal-900/60 hover:text-white'
+                    : 'text-[#063B36] hover:bg-teal-50'
                 }`}
               >
                 <Users className="w-4 h-4" /> Sales Team &amp; Users
@@ -1136,10 +1174,10 @@ export default function DashboardPage() {
                 className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg font-medium text-sm transition ${
                   activeTab === 'MY_WEEKLY_PLAN'
                     ? 'bg-[#009788] text-white shadow-sm border-l-4 border-[#F26500]'
-                    : 'text-teal-100/80 hover:bg-teal-900/60 hover:text-white'
+                    : 'text-[#063B36] hover:bg-teal-50'
                 }`}
               >
-                <Calendar className="w-4 h-4 text-[#FF8A3D]" /> My Weekly Plan
+                <Calendar className={`w-4 h-4 ${activeTab === 'MY_WEEKLY_PLAN' ? 'text-white' : 'text-[#F26500]'}`} /> My Weekly Plan
               </button>
             )}
 
@@ -1148,10 +1186,10 @@ export default function DashboardPage() {
               className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg font-medium text-sm transition ${
                 activeTab === 'GOALS'
                   ? 'bg-[#009788] text-white shadow-sm border-l-4 border-[#F26500]'
-                  : 'text-teal-100/80 hover:bg-teal-900/60 hover:text-white'
+                  : 'text-[#063B36] hover:bg-teal-50'
               }`}
             >
-              <TrendingUp className="w-4 h-4 text-[#FF8A3D]" /> {currentUser.role === 'SUPER_ADMIN' ? 'Plan Approvals' : 'Monthly Plan & Goal'}
+              <TrendingUp className={`w-4 h-4 ${activeTab === 'GOALS' ? 'text-white' : 'text-[#F26500]'}`} /> {currentUser.role === 'SUPER_ADMIN' ? 'Plan Approvals' : 'Monthly Plan & Goal'}
             </button>
 
             {currentUser.role === 'MANAGER' && (
@@ -1160,10 +1198,10 @@ export default function DashboardPage() {
                 className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg font-medium text-sm transition ${
                   activeTab === 'MANAGER_PLANS'
                     ? 'bg-[#009788] text-white shadow-sm border-l-4 border-[#F26500]'
-                    : 'text-teal-100/80 hover:bg-teal-900/60 hover:text-white'
+                    : 'text-[#063B36] hover:bg-teal-50'
                 }`}
               >
-                <UserCheck className="w-4 h-4 text-teal-300" /> Manager Approvals
+                <UserCheck className={`w-4 h-4 ${activeTab === 'MANAGER_PLANS' ? 'text-white' : 'text-[#009788]'}`} /> Manager Approvals
                 {weeklyPlans.filter(p => p.status === 'PENDING_MANAGER_APPROVAL').length > 0 && (
                   <span className="ml-auto bg-[#F26500] text-white text-xs px-2 py-0.5 rounded-full font-bold">
                     {weeklyPlans.filter(p => p.status === 'PENDING_MANAGER_APPROVAL').length}
@@ -1177,10 +1215,10 @@ export default function DashboardPage() {
               className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg font-medium text-sm transition ${
                 activeTab === 'SCHOOLS'
                   ? 'bg-[#009788] text-white shadow-sm border-l-4 border-[#F26500]'
-                  : 'text-teal-100/80 hover:bg-teal-900/60 hover:text-white'
+                  : 'text-[#063B36] hover:bg-teal-50'
               }`}
             >
-              <MapPin className="w-4 h-4 text-[#FF8A3D]" /> Schools &amp; Visits
+              <MapPin className={`w-4 h-4 ${activeTab === 'SCHOOLS' ? 'text-white' : 'text-[#F26500]'}`} /> Schools &amp; Visits
             </button>
 
             <button
@@ -1188,10 +1226,10 @@ export default function DashboardPage() {
               className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg font-medium text-sm transition ${
                 activeTab === 'LEAVE'
                   ? 'bg-[#009788] text-white shadow-sm border-l-4 border-[#F26500]'
-                  : 'text-teal-100/80 hover:bg-teal-900/60 hover:text-white'
+                  : 'text-[#063B36] hover:bg-teal-50'
               }`}
             >
-              <CalendarDays className="w-4 h-4 text-emerald-300" /> {currentUser.role === 'EMPLOYEE' ? 'My Leave Requests' : 'Leave Approvals'}
+              <CalendarDays className={`w-4 h-4 ${activeTab === 'LEAVE' ? 'text-white' : 'text-[#009788]'}`} /> {currentUser.role === 'EMPLOYEE' ? 'My Leave Requests' : 'Leave Approvals'}
               {currentUser.role === 'MANAGER' && leaveRequests.filter(r => r.status === 'PENDING_MANAGER_APPROVAL' || r.status === 'PENDING').length > 0 && (
                 <span className="ml-auto bg-[#F26500] text-white text-xs px-2 py-0.5 rounded-full font-bold">
                   {leaveRequests.filter(r => r.status === 'PENDING_MANAGER_APPROVAL' || r.status === 'PENDING').length}
@@ -1206,14 +1244,14 @@ export default function DashboardPage() {
           </nav>
         </div>
 
-        <div className="p-4 border-t border-teal-800/70 text-xs text-teal-200/80">
+        <div className="p-4 border-t border-slate-200 text-xs text-slate-500 bg-white">
           <div className="flex items-center justify-between mb-1">
             <span>Server Architecture</span>
-            <span className="text-emerald-300 font-bold">Self-Hosted</span>
+            <span className="text-[#00796B] font-bold">Self-Hosted</span>
           </div>
           <div className="flex items-center justify-between">
             <span>Storage Cost</span>
-            <span className="text-[#FF8A3D] font-bold">$0.00 / Month</span>
+            <span className="text-[#F26500] font-bold">$0.00 / Month</span>
           </div>
         </div>
       </aside>
@@ -2459,23 +2497,32 @@ export default function DashboardPage() {
         {/* ========================================================================= */}
         {activeTab === 'EXPENSES' && (
           <div className="flex-1 p-6 overflow-y-auto">
-            <div className="grid grid-cols-3 gap-4 mb-6">
-              <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
-                <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Total Claims Today</span>
-                <p className="text-2xl font-bold text-slate-900 mt-1">₹729.40</p>
-                <p className="text-xs text-slate-400 mt-1">Auto KM fuel + receipts</p>
-              </div>
-              <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
-                <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Pending Manager Review</span>
-                <p className="text-2xl font-bold text-blue-600 mt-1">2 Claims</p>
-                <p className="text-xs text-slate-400 mt-1">Receipt photos uploaded</p>
-              </div>
-              <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
-                <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Flagged Mismatches</span>
-                <p className="text-2xl font-bold text-red-600 mt-1">1 Claim</p>
-                <p className="text-xs text-slate-400 mt-1">Exceeds allowed GPS distance</p>
-              </div>
-            </div>
+            {(() => {
+              const totalClaimsAmt =
+                expenses.reduce((sum: number, e: any) => sum + (parseFloat(String(e.amount || '0').replace(/[^\d.]/g, '')) || 0), 0) +
+                shifts.reduce((sum: number, s: any) => sum + (parseFloat(String(s.fuelAllowance || '0').replace(/[^\d.]/g, '')) || 0), 0);
+              const pendingExpCount = expenses.filter((e: any) => e.status === 'PENDING').length;
+              const flaggedExpCount = expenses.filter((e: any) => String(e.status || '').includes('FLAG')).length;
+              return (
+                <div className="grid grid-cols-3 gap-4 mb-6">
+                  <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
+                    <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Total Claims Today</span>
+                    <p className="text-2xl font-bold text-slate-900 mt-1">₹{totalClaimsAmt.toFixed(2)}</p>
+                    <p className="text-xs text-slate-400 mt-1">Auto KM fuel + receipts</p>
+                  </div>
+                  <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
+                    <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Pending Manager Review</span>
+                    <p className="text-2xl font-bold text-blue-600 mt-1">{pendingExpCount} Claims</p>
+                    <p className="text-xs text-slate-400 mt-1">Receipt photos uploaded</p>
+                  </div>
+                  <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
+                    <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Flagged Mismatches</span>
+                    <p className="text-2xl font-bold text-red-600 mt-1">{flaggedExpCount} Claims</p>
+                    <p className="text-xs text-slate-400 mt-1">Exceeds allowed GPS distance</p>
+                  </div>
+                </div>
+              );
+            })()}
 
             <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
               <div className="p-5 border-b border-slate-200 flex items-center justify-between">
