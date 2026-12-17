@@ -241,6 +241,21 @@ router.post('/check-out', uploadMiddleware.single('photo'), async (req: Request,
       return res.status(404).json({ success: false, message: 'Active shift not found.' });
     }
 
+    // Enforce minimum 9-hour duty duration before Duty Check-Out
+    if (shift.checkInTime) {
+      const elapsedMs = Date.now() - new Date(shift.checkInTime).getTime();
+      const minNineHoursMs = 9 * 60 * 60 * 1000;
+      if (!isNaN(elapsedMs) && elapsedMs < minNineHoursMs) {
+        const remMins = Math.ceil((minNineHoursMs - elapsedMs) / 60000);
+        const remH = Math.floor(remMins / 60);
+        const remM = remMins % 60;
+        return res.status(400).json({
+          success: false,
+          message: `⏳ Minimum 9 hours duty required before Duty Check-Out. Remaining: ${remH}h ${remM}m.`,
+        });
+      }
+    }
+
     let buffer: Buffer | null = null;
     if (req.file) {
       buffer = req.file.buffer;
@@ -2142,6 +2157,34 @@ router.get('/users', async (req: Request, res: Response) => {
     await ensureThreeUsersOnly();
     const users = await UserModel.find({}, { password: 0 }).sort({ role: 1, createdAt: 1 }).lean();
     return res.json({ success: true, count: users.length, data: users });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+/**
+ * PATCH /v1/mongo/users/:employeeCode/vehicles
+ * Saves/updates user's Bike & Car registration numbers (one-time in Profile, editable anytime)
+ */
+router.patch('/users/:employeeCode/vehicles', async (req: Request, res: Response) => {
+  try {
+    const empCode = String(req.params.employeeCode || '').trim().toUpperCase();
+    const { bikeNumber, carNumber } = req.body;
+    const user = await UserModel.findOne({ employeeCode: { $regex: `^${empCode}$`, $options: 'i' } });
+    if (!user) {
+      return res.status(404).json({ success: false, message: 'User not found.' });
+    }
+    const nextVehicles: Array<{ vehicleType: string; registrationNumber: string; ratePerKm: number }> = [];
+    if (bikeNumber && String(bikeNumber).trim()) {
+      nextVehicles.push({ vehicleType: 'BIKE', registrationNumber: String(bikeNumber).trim().toUpperCase(), ratePerKm: 4.0 });
+    }
+    if (carNumber && String(carNumber).trim()) {
+      nextVehicles.push({ vehicleType: 'CAR', registrationNumber: String(carNumber).trim().toUpperCase(), ratePerKm: 6.0 });
+    }
+    user.vehicles = nextVehicles;
+    await user.save();
+    const { password: _, ...safeUser } = user.toObject();
+    return res.json({ success: true, message: 'Vehicle numbers saved to profile.', data: safeUser });
   } catch (error: any) {
     return res.status(500).json({ success: false, message: error.message });
   }

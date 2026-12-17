@@ -502,6 +502,10 @@ export default function App() {
         if (res.ok && json.data) {
           setActiveServerHost(h);
           setCurrentUser(json.data);
+          const uBike = (json.data.vehicles || []).find((v) => v.vehicleType === 'BIKE')?.registrationNumber || '';
+          const uCar = (json.data.vehicles || []).find((v) => v.vehicleType === 'CAR')?.registrationNumber || '';
+          setSavedBikeNumber(uBike);
+          setSavedCarNumber(uCar);
           fetchMonthlyGoal(h, json.data.employeeCode);
           fetchMobileSystemUsers(h);
           if (json.data.role === 'MANAGER' || json.data.role === 'SUPER_ADMIN') {
@@ -586,7 +590,10 @@ export default function App() {
 
   // Attendance & Shift State (Real MongoDB Data Only)
   const [vehicle, setVehicle] = useState('BIKE');
-  const [vehicleNumberInput, setVehicleNumberInput] = useState('');
+  const [savedBikeNumber, setSavedBikeNumber] = useState('');
+  const [savedCarNumber, setSavedCarNumber] = useState('');
+  const [isEditingVehicles, setIsEditingVehicles] = useState(false);
+  const [isSavingVehicles, setIsSavingVehicles] = useState(false);
   const [isShiftActive, setIsShiftActive] = useState(false);
   const [startKm, setStartKm] = useState('');
   const [endKm, setEndKm] = useState('');
@@ -936,14 +943,6 @@ export default function App() {
 
   // 1. CAPTURE START SELFIE & VERIFY FACE -> COMPRESS TO 20KB -> AUTO CHECK-IN
   const handleCaptureStartOdometer = async () => {
-    if (!vehicleNumberInput.trim()) {
-      Alert.alert('Vehicle Number Required', `Please enter your ${vehicle} registration number first.`);
-      return;
-    }
-    if (!numberPlatePhotoUri) {
-      Alert.alert('Number Plate Photo Required', 'Please capture a live photo of your Bike/Car number plate first.');
-      return;
-    }
     if (!startKm || isNaN(parseFloat(startKm))) {
       Alert.alert('Start KM Required', 'Please enter your Starting Odometer KM reading first.');
       return;
@@ -1010,10 +1009,9 @@ export default function App() {
             repName: profile.name,
             employeeCode: profile.empCode,
             vehicle: vehicle,
-            vehicleNumber: vehicleNumberInput.trim().toUpperCase(),
+            vehicleNumber: (vehicle === 'BIKE' ? savedBikeNumber : savedCarNumber) || '',
             startKm: startKm.toString(),
             imageBase64: photoBase64 ? ('data:image/jpeg;base64,' + photoBase64) : undefined,
-            numberPlatePhotoBase64: numberPlatePhotoBase64 || undefined,
             startOdometerPhotoBase64: startOdometerPhotoBase64 || undefined,
             latitude: currentCoords ? currentCoords.latitude.toString() : '13.0886',
             longitude: currentCoords ? currentCoords.longitude.toString() : '80.1748',
@@ -1053,6 +1051,19 @@ export default function App() {
 
   // 2. CAPTURE END SELFIE & VERIFY FACE -> COMPRESS TO 20KB -> AUTO CHECK-OUT
   const handleCaptureEndOdometer = async () => {
+    const minNineHoursSec = 9 * 3600;
+    if (elapsedSeconds < minNineHoursSec) {
+      const doneH = Math.floor(elapsedSeconds / 3600);
+      const doneM = Math.floor((elapsedSeconds % 3600) / 60);
+      const remSec = minNineHoursSec - elapsedSeconds;
+      const remH = Math.floor(remSec / 3600);
+      const remM = Math.ceil((remSec % 3600) / 60);
+      Alert.alert(
+        '⏳ 9 Hours Minimum Duty Required',
+        `Duty Check-Out is only allowed after completing 9 hours of duty.\n\nCompleted: ${doneH}h ${doneM}m\nRemaining: ${remH}h ${remM}m`
+      );
+      return;
+    }
     if (!endKm || isNaN(parseFloat(endKm))) {
       Alert.alert('End KM Required', 'Please enter your Ending Odometer KM reading first.');
       return;
@@ -1181,7 +1192,7 @@ export default function App() {
 
       Alert.alert(
         '✅ Face Verified & Checked Out! 🏁',
-        `Human face observed and verified!\n\n• Face Detection: PASSED\n• Compressed Size: ${compressedSize} (Target <= 20KB)\n• Database: Saved in live MongoDB\n• Check-Out Time: ${timeStr}\n• Total Distance: ${distanceTraveled} KM\n• Allowance: ₹${allowance}\n• Added to expense ledger.`
+        `Human face observed and verified!\n\n• Face Detection: PASSED\n• Compressed Size: ${compressedSize} (Target <= 20KB)\n• Database: Saved in live MongoDB\n• Check-Out Time: ${timeStr}\n• Total Distance: ${distanceTraveled} KM`
       );
     } catch (err) {
       Alert.alert('Error', 'Unable to complete check-out: ' + err.message);
@@ -1989,46 +2000,6 @@ export default function App() {
                   </Text>
                 </TouchableOpacity>
               </View>
-
-              <TextInput
-                style={[styles.kmInput, { marginTop: 10, marginBottom: 0 }]}
-                value={vehicleNumberInput}
-                onChangeText={setVehicleNumberInput}
-                autoCapitalize="characters"
-                placeholder={`Enter ${vehicle === 'BIKE' ? 'Bike' : 'Car'} Number (e.g. TN-09-AB-1234)`}
-              />
-
-              <TouchableOpacity
-                onPress={() =>
-                  captureLiveDutyPhoto(`${vehicle} Number Plate`, (uri, b64) => {
-                    setNumberPlatePhotoUri(uri);
-                    setNumberPlatePhotoBase64(b64);
-                  })
-                }
-                style={{
-                  marginTop: 10,
-                  backgroundColor: numberPlatePhotoUri ? '#ECFDF5' : '#F8FAFC',
-                  borderWidth: 1,
-                  borderColor: numberPlatePhotoUri ? '#10B981' : '#CBD5E1',
-                  borderStyle: 'dashed',
-                  borderRadius: 10,
-                  padding: 10,
-                  alignItems: 'center',
-                }}
-              >
-                {numberPlatePhotoUri ? (
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                    <Image source={{ uri: numberPlatePhotoUri }} style={{ width: 44, height: 44, borderRadius: 6 }} />
-                    <Text style={{ fontSize: 12, fontWeight: '800', color: '#065F46' }}>
-                      ✅ Live Number Plate Photo Captured (Tap to Retake)
-                    </Text>
-                  </View>
-                ) : (
-                  <Text style={{ fontSize: 12, fontWeight: '800', color: '#063B36' }}>
-                    📷 Capture Live {vehicle} Number Plate Photo (No Upload)
-                  </Text>
-                )}
-              </TouchableOpacity>
             </View>
           )}
 
@@ -2104,8 +2075,16 @@ export default function App() {
               <View style={styles.activeShiftSummary}>
                 <Text style={styles.activeShiftText}>Shift Started: <Text style={styles.boldText}>{checkInTime}</Text></Text>
                 <Text style={styles.activeShiftText}>Start Reading: <Text style={styles.boldText}>{startKm} KM</Text></Text>
-                <Text style={styles.activeShiftText}>Rate: <Text style={styles.boldText}>{vehicle === 'BIKE' ? '₹4.00' : '₹6.00'}/KM</Text></Text>
+                <Text style={styles.activeShiftText}>Vehicle: <Text style={styles.boldText}>{vehicle}</Text></Text>
               </View>
+
+              {elapsedSeconds < 9 * 3600 && (
+                <View style={{ backgroundColor: '#FEF3C7', borderWidth: 1, borderColor: '#FCD34D', borderRadius: 10, padding: 10, marginBottom: 12 }}>
+                  <Text style={{ fontSize: 12, fontWeight: '800', color: '#92400E' }}>
+                    ⏳ 9-Hour Minimum Duty: {Math.floor((9 * 3600 - elapsedSeconds) / 3600)}h {Math.ceil(((9 * 3600 - elapsedSeconds) % 3600) / 60)}m remaining before Duty Check-Out unlocks
+                  </Text>
+                </View>
+              )}
 
               <Text style={styles.sectionLabel}>ENDING ODOMETER READING (KM)</Text>
               <TextInput
@@ -2224,19 +2203,13 @@ export default function App() {
                 <View style={styles.kpiCard}>
                   <Text style={styles.kpiLabel}>KM TRAVELED</Text>
                   <Text style={styles.kpiValue}>{realKm.toFixed(1)} <Text style={styles.kpiSub}>KM</Text></Text>
-                  <Text style={styles.kpiTag}>{vehicle === 'CAR' ? '₹6.00/KM Car' : '₹4.00/KM Bike'}</Text>
+                  <Text style={styles.kpiTag}>{vehicle} Mode</Text>
                 </View>
 
                 <View style={styles.kpiCard}>
                   <Text style={styles.kpiLabel}>SCHOOL VISITS</Text>
                   <Text style={[styles.kpiValue, { color: '#F26500' }]}>{realVisits} <Text style={styles.kpiSub}>Visits</Text></Text>
                   <Text style={styles.kpiTag}>Today&apos;s Route</Text>
-                </View>
-
-                <View style={styles.kpiCard}>
-                  <Text style={styles.kpiLabel}>ALLOWANCE</Text>
-                  <Text style={[styles.kpiValue, { color: '#16A34A' }]}>₹{realAllowance.toFixed(0)}</Text>
-                  <Text style={styles.kpiTag}>Auto-Calculated</Text>
                 </View>
               </View>
             );
@@ -2538,35 +2511,6 @@ export default function App() {
                   ))
                 )}
 
-                {/* SEPARATE KM / ODOMETER CALCULATION SECTION */}
-                <View style={[styles.expenseTotalBanner, { backgroundColor: '#063B36', marginTop: 14 }]}>
-                  <Text style={styles.expenseTotalLabel}>🛣️ SEPARATE KM CALCULATION (START &amp; END ODOMETER)</Text>
-                  <Text style={styles.expenseTotalAmount}>₹{kmTotal.toFixed(2)}</Text>
-                  <Text style={styles.expenseTotalSub}>Calculated separately from Start KM &amp; End KM live photos</Text>
-                </View>
-
-                {kmClaims.length === 0 ? (
-                  <View style={styles.expenseCard}>
-                    <Text style={styles.expenseDetails}>No KM odometer shifts completed yet.</Text>
-                    <Text style={styles.expenseDate}>Start &amp; End Duty with live odometer photos to calculate KM allowance separately.</Text>
-                  </View>
-                ) : (
-                  kmClaims.map((exp) => (
-                    <View key={exp.id} style={styles.expenseCard}>
-                      <View style={styles.expenseCardTop}>
-                        <View style={{ flex: 1, paddingRight: 8 }}>
-                          <Text style={styles.expenseCatBadge}>KM CALCULATION</Text>
-                          <Text style={styles.expenseDetails}>{exp.details}</Text>
-                          <Text style={styles.expenseDate}>{exp.date}</Text>
-                        </View>
-                        <View style={{ alignItems: 'flex-end' }}>
-                          <Text style={styles.expenseAmount}>{exp.amount}</Text>
-                          <Text style={[styles.statusPill, styles.pillGreen]}>AUTO KM</Text>
-                        </View>
-                      </View>
-                    </View>
-                  ))
-                )}
               </>
             );
           })()}
@@ -2934,17 +2878,73 @@ export default function App() {
             </TouchableOpacity>
           </View>
 
-          {/* Registered Vehicles */}
+          {/* Registered Vehicles (One-Time Save & Editable in Profile Only) */}
           <View style={styles.profileSection}>
-            <Text style={styles.profileSectionHeader}>Registered Vehicles & Rates</Text>
-            <View style={styles.profileDetailRow}>
-              <Text style={styles.profileDetailLabel}>🏍️ Two Wheeler:</Text>
-              <Text style={styles.profileDetailVal}>{profile.bikeDetails} ({profile.bikeRate})</Text>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+              <Text style={[styles.profileSectionHeader, { marginBottom: 0 }]}>Registered Vehicles</Text>
+              <TouchableOpacity
+                onPress={() => setIsEditingVehicles(!isEditingVehicles)}
+                style={{ backgroundColor: '#E0F2F1', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 6 }}
+              >
+                <Text style={{ fontSize: 11, fontWeight: '800', color: '#063B36' }}>
+                  {isEditingVehicles ? '✕ Cancel' : '✏️ Edit'}
+                </Text>
+              </TouchableOpacity>
             </View>
-            <View style={styles.profileDetailRow}>
-              <Text style={styles.profileDetailLabel}>🚗 Four Wheeler:</Text>
-              <Text style={styles.profileDetailVal}>{profile.carDetails} ({profile.carRate})</Text>
-            </View>
+            {isEditingVehicles ? (
+              <View style={{ gap: 8 }}>
+                <TextInput
+                  value={savedBikeNumber}
+                  onChangeText={setSavedBikeNumber}
+                  autoCapitalize="characters"
+                  placeholder="Bike Number (e.g. TN-09-TS-1010)"
+                  style={{ borderWidth: 1, borderColor: '#CBD5E1', borderRadius: 8, paddingHorizontal: 10, paddingVertical: 8, fontSize: 13, backgroundColor: '#F8FAFC' }}
+                />
+                <TextInput
+                  value={savedCarNumber}
+                  onChangeText={setSavedCarNumber}
+                  autoCapitalize="characters"
+                  placeholder="Car Number (e.g. TN-09-AX-9910)"
+                  style={{ borderWidth: 1, borderColor: '#CBD5E1', borderRadius: 8, paddingHorizontal: 10, paddingVertical: 8, fontSize: 13, backgroundColor: '#F8FAFC' }}
+                />
+                <TouchableOpacity
+                  disabled={isSavingVehicles}
+                  onPress={async () => {
+                    setIsSavingVehicles(true);
+                    try {
+                      const r = await callApiWithFallback(`/v1/mongo/users/${profile.empCode}/vehicles`, {
+                        method: 'PATCH',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ bikeNumber: savedBikeNumber, carNumber: savedCarNumber }),
+                      });
+                      if (r && r.ok) {
+                        setIsEditingVehicles(false);
+                        Alert.alert('✅ Saved', 'Vehicle numbers saved to your profile.');
+                      } else {
+                        Alert.alert('Error', r?.data?.message || 'Could not save vehicle numbers.');
+                      }
+                    } catch (_) {}
+                    setIsSavingVehicles(false);
+                  }}
+                  style={{ backgroundColor: '#009788', paddingVertical: 10, borderRadius: 8, alignItems: 'center' }}
+                >
+                  <Text style={{ color: '#FFFFFF', fontWeight: '800', fontSize: 12 }}>
+                    {isSavingVehicles ? 'Saving...' : '💾 Save Vehicle Numbers'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            ) : (
+              <>
+                <View style={styles.profileDetailRow}>
+                  <Text style={styles.profileDetailLabel}>🏍️ Two Wheeler:</Text>
+                  <Text style={styles.profileDetailVal}>{savedBikeNumber || 'Not set'}</Text>
+                </View>
+                <View style={styles.profileDetailRow}>
+                  <Text style={styles.profileDetailLabel}>🚗 Four Wheeler:</Text>
+                  <Text style={styles.profileDetailVal}>{savedCarNumber || 'Not set'}</Text>
+                </View>
+              </>
+            )}
           </View>
 
           {/* Territory Assignment */}
@@ -3812,21 +3812,6 @@ export default function App() {
                   <Text style={styles.drawerDutyTagText}>
                     {isShiftActive ? `● DUTY ACTIVE (${formatTimer(elapsedSeconds)})` : '○ OFF DUTY'}
                   </Text>
-                </View>
-              </View>
-
-              {/* Allowance Rates (Rates Only) */}
-              <View style={styles.drawerSection}>
-                <Text style={styles.drawerSectionHeader}>ALLOWANCE RATES</Text>
-                <View style={styles.drawerCardItem}>
-                  <View style={styles.drawerRateRow}>
-                    <Text style={styles.drawerRateLabel}>🏍️ Bike Rate</Text>
-                    <Text style={styles.drawerRateBadge}>{profile.bikeRate}</Text>
-                  </View>
-                  <View style={[styles.drawerRateRow, { marginTop: 8 }]}>
-                    <Text style={styles.drawerRateLabel}>🚗 Car Rate</Text>
-                    <Text style={styles.drawerRateBadge}>{profile.carRate}</Text>
-                  </View>
                 </View>
               </View>
 
