@@ -340,6 +340,22 @@ export default function App() {
 
   // Mobile Command / Manager & Super Admin 1:1 Parity State
   const [mobileSystemUsers, setMobileSystemUsers] = useState([]);
+  const [teamShifts, setTeamShifts] = useState([]);
+  const [teamVisits, setTeamVisits] = useState([]);
+  const [teamWeeklyPlans, setTeamWeeklyPlans] = useState([]);
+
+  const fetchTeamOverview = async (hostOverride) => {
+    try {
+      const [sRes, vRes, wpRes] = await Promise.all([
+        callApiWithFallback('/v1/mongo/shifts', {}, hostOverride),
+        callApiWithFallback('/v1/mongo/school-visits', {}, hostOverride),
+        callApiWithFallback('/v1/mongo/weekly-plans', {}, hostOverride),
+      ]);
+      if (sRes?.ok && Array.isArray(sRes.data?.data)) setTeamShifts(sRes.data.data);
+      if (vRes?.ok && Array.isArray(vRes.data?.data)) setTeamVisits(vRes.data.data);
+      if (wpRes?.ok && Array.isArray(wpRes.data?.data)) setTeamWeeklyPlans(wpRes.data.data);
+    } catch (_) {}
+  };
   const [mobileReviewComment, setMobileReviewComment] = useState('');
   const [mobileNewUserName, setMobileNewUserName] = useState('');
   const [mobileNewUserCode, setMobileNewUserCode] = useState('');
@@ -461,6 +477,9 @@ export default function App() {
           setCurrentUser(json.data);
           fetchMonthlyGoal(h, json.data.employeeCode);
           fetchMobileSystemUsers(h);
+          if (json.data.role === 'MANAGER' || json.data.role === 'SUPER_ADMIN') {
+            fetchTeamOverview(h);
+          }
           if (json.data.role === 'SUPER_ADMIN') {
             setActiveTab('COMMAND');
           } else {
@@ -1565,6 +1584,7 @@ export default function App() {
           body: JSON.stringify({
             repName: profile.name,
             employeeCode: profile.empCode,
+            role: currentUser?.role || 'EMPLOYEE',
             territory: profile.territory,
             weekLabel: draftWeekLabel,
             weekStartDate: '2026-12-14',
@@ -3082,6 +3102,123 @@ export default function App() {
             </View>
           </View>
 
+          {/* Team Employees: Live Check-In / Check-Out & Today's Schools */}
+          <View style={styles.profileSection}>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+              <Text style={[styles.profileSectionHeader, { marginBottom: 0 }]}>
+                👥 Team Employees — Check-In/Out &amp; Schools
+              </Text>
+              <TouchableOpacity
+                onPress={() => { fetchTeamOverview(); fetchMobileSystemUsers(); fetchLeaveRequests(); }}
+                style={{ backgroundColor: '#E0F2F1', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 6 }}
+              >
+                <Text style={{ fontSize: 10, fontWeight: '800', color: '#063B36' }}>🔄 Refresh</Text>
+              </TouchableOpacity>
+            </View>
+            {mobileSystemUsers.filter((u) => u.role === 'EMPLOYEE').length === 0 ? (
+              <Text style={{ fontSize: 12, color: '#64748B' }}>No team employees found.</Text>
+            ) : (
+              mobileSystemUsers
+                .filter((u) => u.role === 'EMPLOYEE')
+                .map((emp) => {
+                  const todayIso = getLocalTodayIso();
+                  const empShift = teamShifts.find(
+                    (s) => s.employeeCode === emp.employeeCode && s.date === todayIso
+                  ) || teamShifts.find((s) => s.employeeCode === emp.employeeCode);
+                  const empVisitsToday = teamVisits.filter(
+                    (v) => v.employeeCode === emp.employeeCode && v.visitDate === todayIso
+                  );
+                  return (
+                    <View key={emp._id || emp.employeeCode} style={{ backgroundColor: '#F5F8F7', borderRadius: 10, padding: 10, marginBottom: 10, borderWidth: 1, borderColor: '#D5E5E2' }}>
+                      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <Text style={{ fontSize: 13, fontWeight: '900', color: '#063B36' }}>
+                          👤 {emp.name} ({emp.employeeCode})
+                        </Text>
+                        <Text style={{ fontSize: 10, fontWeight: '800', color: empShift?.status === 'ACTIVE' ? '#047857' : '#F26500' }}>
+                          {empShift ? `${empShift.status} • ${empShift.date}` : 'NO SHIFT TODAY'}
+                        </Text>
+                      </View>
+                      <Text style={{ fontSize: 11, color: '#475569', marginTop: 3 }}>
+                        ⏱️ In: {empShift?.checkInTime || '-'} • Out: {empShift?.checkOutTime || '-'} • 🚗 {empShift?.vehicle || 'BIKE'} ({empShift?.distanceKm || 0} KM)
+                      </Text>
+                      <Text style={{ fontSize: 11, fontWeight: '800', color: '#063B36', marginTop: 6, marginBottom: 3 }}>
+                        🏫 Today&apos;s School Visits ({empVisitsToday.length}):
+                      </Text>
+                      {empVisitsToday.length === 0 ? (
+                        <Text style={{ fontSize: 10, color: '#64748B' }}>No school check-ins logged today yet.</Text>
+                      ) : (
+                        empVisitsToday.map((v, idx) => (
+                          <View key={v._id || idx} style={{ backgroundColor: '#FFFFFF', borderRadius: 6, padding: 6, marginTop: 4, borderWidth: 1, borderColor: '#E2E8F0' }}>
+                            <Text style={{ fontSize: 11, fontWeight: '800', color: '#0F172A' }}>
+                              • {v.schoolName} ({v.visitStage || 'COMPLETED'})
+                            </Text>
+                            <Text style={{ fontSize: 10, color: '#475569' }}>
+                              In: {v.schoolCheckInTime || '-'} • Out: {v.schoolCheckOutTime || '-'} • {v.whatWasDone || ''}
+                            </Text>
+                          </View>
+                        ))
+                      )}
+                    </View>
+                  );
+                })
+            )}
+          </View>
+
+          {/* School Re-Check-In Approval Requests */}
+          {(() => {
+            const pendingRecheck = teamVisits.filter((v) => v.recheckInStatus === 'PENDING_MANAGER_APPROVAL');
+            return (
+              <View style={styles.profileSection}>
+                <Text style={styles.profileSectionHeader}>
+                  🔑 School Re-Check-In Requests ({pendingRecheck.length})
+                </Text>
+                {pendingRecheck.length === 0 ? (
+                  <Text style={{ fontSize: 12, color: '#64748B' }}>No pending school re-check-in requests.</Text>
+                ) : (
+                  pendingRecheck.map((v) => (
+                    <View key={v._id} style={{ backgroundColor: '#F5F8F7', borderRadius: 10, padding: 10, marginBottom: 8, borderWidth: 1, borderColor: '#D5E5E2' }}>
+                      <Text style={{ fontSize: 12, fontWeight: '800', color: '#063B36' }}>
+                        🏫 {v.schoolName} • {v.repName} ({v.employeeCode})
+                      </Text>
+                      <Text style={{ fontSize: 10, color: '#475569', marginBottom: 6 }}>
+                        In: {v.schoolCheckInTime || '-'} • Out: {v.schoolCheckOutTime || '-'}
+                      </Text>
+                      <View style={{ flexDirection: 'row', gap: 8 }}>
+                        <TouchableOpacity
+                          onPress={async () => {
+                            await callApiWithFallback(`/v1/mongo/school-visits/${v._id}/recheckin-review`, {
+                              method: 'PATCH',
+                              headers: { 'Content-Type': 'application/json' },
+                              body: JSON.stringify({ status: 'APPROVED', managerName: currentUser?.name || 'Manager', managerComment: mobileReviewComment || 'Approved' }),
+                            });
+                            fetchTeamOverview();
+                            Alert.alert('✅ Approved', `Re-Check-In unlocked for ${v.schoolName}`);
+                          }}
+                          style={{ flex: 1, backgroundColor: '#009788', paddingVertical: 7, borderRadius: 8, alignItems: 'center' }}
+                        >
+                          <Text style={{ color: '#FFF', fontWeight: '800', fontSize: 11 }}>✅ Approve Re-Check-In</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                          onPress={async () => {
+                            await callApiWithFallback(`/v1/mongo/school-visits/${v._id}/recheckin-review`, {
+                              method: 'PATCH',
+                              headers: { 'Content-Type': 'application/json' },
+                              body: JSON.stringify({ status: 'REJECTED', managerName: currentUser?.name || 'Manager', managerComment: mobileReviewComment || 'Rejected' }),
+                            });
+                            fetchTeamOverview();
+                          }}
+                          style={{ flex: 1, backgroundColor: '#DC2626', paddingVertical: 7, borderRadius: 8, alignItems: 'center' }}
+                        >
+                          <Text style={{ color: '#FFF', fontWeight: '800', fontSize: 11 }}>❌ Reject</Text>
+                        </TouchableOpacity>
+                      </View>
+                    </View>
+                  ))
+                )}
+              </View>
+            );
+          })()}
+
           {/* Weekly Plan Approvals Queue */}
           <View style={styles.profileSection}>
             <Text style={styles.profileSectionHeader}>
@@ -3093,17 +3230,17 @@ export default function App() {
               placeholder="Optional approval note or mandatory rework reason..."
               style={{ borderWidth: 1, borderColor: '#CBD5E1', borderRadius: 8, paddingHorizontal: 10, paddingVertical: 8, fontSize: 12, marginBottom: 10, backgroundColor: '#F8FAFC' }}
             />
-            {weeklyPlans.filter((p) =>
+            {(teamWeeklyPlans.length > 0 ? teamWeeklyPlans : weeklyPlans).filter((p) =>
               currentUser?.role === 'MANAGER'
-                ? ['PENDING_MANAGER_APPROVAL', 'SUPER_ADMIN_REJECTED'].includes(p.status)
+                ? ['PENDING_MANAGER_APPROVAL', 'SUPER_ADMIN_REJECTED'].includes(p.status) && p.employeeCode !== currentUser?.employeeCode
                 : p.status === 'PENDING_SUPER_ADMIN_APPROVAL'
             ).length === 0 ? (
               <Text style={{ fontSize: 12, color: '#64748B' }}>No pending weekly plans in your queue.</Text>
             ) : (
-              weeklyPlans
+              (teamWeeklyPlans.length > 0 ? teamWeeklyPlans : weeklyPlans)
                 .filter((p) =>
                   currentUser?.role === 'MANAGER'
-                    ? ['PENDING_MANAGER_APPROVAL', 'SUPER_ADMIN_REJECTED'].includes(p.status)
+                    ? ['PENDING_MANAGER_APPROVAL', 'SUPER_ADMIN_REJECTED'].includes(p.status) && p.employeeCode !== currentUser?.employeeCode
                     : p.status === 'PENDING_SUPER_ADMIN_APPROVAL'
                 )
                 .map((plan) => (
@@ -3314,18 +3451,33 @@ export default function App() {
           </Text>
         </TouchableOpacity>
 
-        <TouchableOpacity
-          style={[styles.bottomNavItem, activeTab === 'HISTORY' && styles.bottomNavItemActive]}
-          onPress={() => setActiveTab('HISTORY')}
-          activeOpacity={0.7}
-        >
-          <View style={[styles.bottomIconPill, activeTab === 'HISTORY' && styles.bottomIconPillActive]}>
-            <Text style={styles.bottomNavIcon}>📅</Text>
-          </View>
-          <Text style={[styles.bottomNavLabel, activeTab === 'HISTORY' && styles.bottomNavLabelActive]}>
-            Attendance
-          </Text>
-        </TouchableOpacity>
+        {currentUser?.role === 'MANAGER' || currentUser?.role === 'SUPER_ADMIN' ? (
+          <TouchableOpacity
+            style={[styles.bottomNavItem, activeTab === 'COMMAND' && styles.bottomNavItemActive]}
+            onPress={() => { fetchTeamOverview(); fetchWeeklyPlans(); fetchMobileSystemUsers(); fetchLeaveRequests(); setActiveTab('COMMAND'); }}
+            activeOpacity={0.7}
+          >
+            <View style={[styles.bottomIconPill, activeTab === 'COMMAND' && styles.bottomIconPillActive]}>
+              <Text style={styles.bottomNavIcon}>👥</Text>
+            </View>
+            <Text style={[styles.bottomNavLabel, activeTab === 'COMMAND' && styles.bottomNavLabelActive]}>
+              Team
+            </Text>
+          </TouchableOpacity>
+        ) : (
+          <TouchableOpacity
+            style={[styles.bottomNavItem, activeTab === 'HISTORY' && styles.bottomNavItemActive]}
+            onPress={() => setActiveTab('HISTORY')}
+            activeOpacity={0.7}
+          >
+            <View style={[styles.bottomIconPill, activeTab === 'HISTORY' && styles.bottomIconPillActive]}>
+              <Text style={styles.bottomNavIcon}>📅</Text>
+            </View>
+            <Text style={[styles.bottomNavLabel, activeTab === 'HISTORY' && styles.bottomNavLabelActive]}>
+              Attendance
+            </Text>
+          </TouchableOpacity>
+        )}
 
         <TouchableOpacity
           style={[styles.bottomNavItem, activeTab === 'SCHOOLS' && styles.bottomNavItemActive]}

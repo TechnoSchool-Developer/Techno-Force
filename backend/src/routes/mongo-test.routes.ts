@@ -624,7 +624,7 @@ router.get('/weekly-plans', async (req: Request, res: Response) => {
  */
 router.post('/weekly-plans', async (req: Request, res: Response) => {
   try {
-    const { repName, employeeCode, territory, weekLabel, weekStartDate, plannedDays } = req.body;
+    const { repName, employeeCode, role, territory, weekLabel, weekStartDate, plannedDays } = req.body;
 
     if (!repName || !weekLabel || !Array.isArray(plannedDays) || plannedDays.length === 0) {
       return res.status(400).json({
@@ -641,6 +641,7 @@ router.post('/weekly-plans', async (req: Request, res: Response) => {
       });
     }
 
+    const isManager = role === 'MANAGER' || String(employeeCode || '').toUpperCase().startsWith('MGR');
     const newPlan = new WeeklyPlanModel({
       repName,
       employeeCode: employeeCode || 'EMP-104',
@@ -648,7 +649,7 @@ router.post('/weekly-plans', async (req: Request, res: Response) => {
       weekLabel,
       weekStartDate: weekStartDate || new Date().toISOString().split('T')[0],
       plannedDays,
-      status: 'PENDING_MANAGER_APPROVAL',
+      status: isManager ? 'PENDING_SUPER_ADMIN_APPROVAL' : 'PENDING_MANAGER_APPROVAL',
       revisionCount: 1,
       managerComment: '',
       adminComment: '',
