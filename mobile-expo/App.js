@@ -85,13 +85,13 @@ export default function App() {
     };
   };
 
-  const verifyWithin500mOfSchool = async (sch) => {
+  const verifyWithin200mOfSchool = async (sch) => {
     try {
       let lat = currentCoords?.latitude;
       let lon = currentCoords?.longitude;
       const { status } = await Location.requestForegroundPermissionsAsync();
       if (status !== 'granted') {
-        Alert.alert('GPS Required', 'Location permission is required to verify you are within 500m of this school.');
+        Alert.alert('GPS Required', 'Location permission is required to verify you are within 200m of this school.');
         return { ok: false, distMeters: 99999 };
       }
       if (typeof lat !== 'number' || typeof lon !== 'number') {
@@ -130,12 +130,12 @@ export default function App() {
         } catch (_) {}
       }
 
-      const radius = sch?.allowedRadiusMeters || 500;
+      const radius = sch?.allowedRadiusMeters || 200;
       if (typeof lat === 'number' && typeof lon === 'number' && typeof targetLat === 'number' && typeof targetLon === 'number') {
         const distMeters = Math.round(getHaversineDistance(lat, lon, targetLat, targetLon));
         if (distMeters > radius) {
           Alert.alert(
-            '❌ Outside 500m School Geofence',
+            '❌ Outside 200m School Geofence',
             `🏫 ${sch?.name}\n\nYour current distance: ${distMeters}m away.\n\nSchool Check-In & Check-Out are ONLY allowed within ${radius}m of this school.`
           );
           return { ok: false, distMeters };
@@ -144,12 +144,12 @@ export default function App() {
       }
 
       Alert.alert(
-        '❌ Unable to Verify 500m School Location',
+        '❌ Unable to Verify 200m School Location',
         `Could not determine GPS coordinates for ${sch?.name}. Please refresh GPS and try again.`
       );
       return { ok: false, distMeters: 99999 };
     } catch (err) {
-      Alert.alert('GPS Error', err.message || 'Unable to verify 500m geofence.');
+      Alert.alert('GPS Error', err.message || 'Unable to verify 200m geofence.');
       return { ok: false, distMeters: 99999 };
     }
   };
@@ -201,7 +201,7 @@ export default function App() {
       );
       return;
     }
-    const geo = await verifyWithin500mOfSchool(sch);
+    const geo = await verifyWithin200mOfSchool(sch);
     if (!geo.ok) return;
 
     const photo = await captureLiveSchoolPhoto(`School Check-In (${sch.name})`, { requireFace: true });
@@ -220,7 +220,7 @@ export default function App() {
           employeeCode: profile.empCode,
           schoolCheckInTime: nowTime,
           schoolCheckInPhotoBase64: photo.base64,
-          geofenceStatus: `Within 500m (${geo.distMeters}m - Verified)`,
+          geofenceStatus: `Within 200m (${geo.distMeters}m - Verified)`,
         }),
       });
       if (res && res.ok) {
@@ -234,7 +234,7 @@ export default function App() {
             recheckInStatus: 'NONE',
           },
         }));
-        Alert.alert('✅ School Checked In', `🏫 ${sch.name}\n⏰ Check-In: ${nowTime}\n📍 Geofence: ${geo.distMeters}m (Within 500m)\n📷 Live Photo Saved!`);
+        Alert.alert('✅ School Checked In', `🏫 ${sch.name}\n⏰ Check-In: ${nowTime}\n📍 Geofence: ${geo.distMeters}m (Within 200m)\n📷 Live Photo Saved!`);
       } else {
         Alert.alert('Error', res?.data?.message || 'Could not save School Check-In.');
       }
@@ -286,7 +286,7 @@ export default function App() {
       Alert.alert('Check-In Required', 'You must complete School Check-In at this school before checking out.');
       return;
     }
-    const geo = await verifyWithin500mOfSchool(visitUpdateSchool);
+    const geo = await verifyWithin200mOfSchool(visitUpdateSchool);
     if (!geo.ok) return;
 
     const photo = await captureLiveSchoolPhoto(`School Check-Out (${visitUpdateSchool.name})`, { requireFace: true });
@@ -314,7 +314,7 @@ export default function App() {
           contactPerson: visitUpdateSchool.contact || '',
           contactPhone: visitUpdateSchool.phone || '',
           otherDetails: visitOtherDetails.trim(),
-          geofenceStatus: `Within 500m (${geo.distMeters}m - Verified)`,
+          geofenceStatus: `Within 200m (${geo.distMeters}m - Verified)`,
         }),
       });
       if (res && res.ok) {
@@ -539,8 +539,8 @@ export default function App() {
     assignedManager: 'Karthik Rajan (MGR-201)',
     bikeDetails: 'Honda Shine 125 (TN-09-TS-1010)',
     carDetails: 'Maruti Swift VXi (TN-09-AX-9910)',
-    bikeRate: '₹3.50 / KM',
-    carRate: '₹8.00 / KM',
+    bikeRate: '₹4.00 / KM',
+    carRate: '₹6.00 / KM',
     monthlyTarget: `${monthlyGoal.targetSchools} Schools / ${monthlyGoal.targetOrdersConfirmed} Orders`,
     achievedThisMonth: `${monthlyGoal.achievedSchools} Schools / ${monthlyGoal.achievedOrdersConfirmed} Orders`,
     totalAllowanceEarned: '₹0.00',
@@ -560,7 +560,7 @@ export default function App() {
         address: s.address || s.campus || '',
         latitude: typeof s.latitude === 'number' ? s.latitude : null,
         longitude: typeof s.longitude === 'number' ? s.longitude : null,
-        allowedRadiusMeters: s.allowedRadiusMeters || 500,
+        allowedRadiusMeters: s.allowedRadiusMeters || 200,
       }));
     }
     return [
@@ -571,17 +571,17 @@ export default function App() {
         address: 'Approve a Weekly Plan for today to load school geofence targets',
         latitude: null,
         longitude: null,
-        allowedRadiusMeters: 500,
+        allowedRadiusMeters: 200,
       },
     ];
   }, [todaysAssignedSchools]);
 
-  // Location & Geofence State (Strict 500M Allocated Location Radius)
+  // Location & Geofence State (Strict 200M Allocated Location Radius)
   const [selectedTarget, setSelectedTarget] = useState(null);
   const effectiveTarget = selectedTarget || allocatedTargets[0];
   const [currentCoords, setCurrentCoords] = useState(null);
   const [distanceFromTargetMeters, setDistanceFromTargetMeters] = useState(0);
-  const [isWithin500m, setIsWithin500m] = useState(false);
+  const [isWithin200m, setIsWithin200m] = useState(false);
   const [isLoadingLocation, setIsLoadingLocation] = useState(false);
 
   // Attendance & Shift State (Real MongoDB Data Only)
@@ -698,13 +698,13 @@ export default function App() {
     { name: 'Bala Vidya Mandir', campus: 'Adyar' },
   ];
 
-  // Fetch Live Real Location & Calculate Haversine Distance to Allocated Target (500m Limit)
+  // Fetch Live Real Location & Calculate Haversine Distance to Allocated Target (200m Limit)
   const refreshLocation = async (target = effectiveTarget) => {
     setIsLoadingLocation(true);
     try {
       const { status } = await Location.requestForegroundPermissionsAsync();
       if (status !== 'granted') {
-        Alert.alert('Permission Denied', 'GPS permission is required for 500m allocated geofence verification.');
+        Alert.alert('Permission Denied', 'GPS permission is required for 200m allocated geofence verification.');
         setIsLoadingLocation(false);
         return;
       }
@@ -736,7 +736,7 @@ export default function App() {
 
       if (!target || typeof tLat !== 'number' || typeof tLon !== 'number') {
         setDistanceFromTargetMeters(0);
-        setIsWithin500m(false);
+        setIsWithin200m(false);
         setIsLoadingLocation(false);
         return;
       }
@@ -750,9 +750,9 @@ export default function App() {
       );
       const roundedDist = Math.round(dist);
       setDistanceFromTargetMeters(roundedDist);
-      setIsWithin500m(roundedDist <= 500);
+      setIsWithin200m(roundedDist <= 200);
     } catch (error) {
-      setIsWithin500m(false);
+      setIsWithin200m(false);
       setDistanceFromTargetMeters(99999);
     } finally {
       setIsLoadingLocation(false);
@@ -952,15 +952,7 @@ export default function App() {
       Alert.alert('Start Odometer Photo Required', 'Please capture a live photo of your Starting KM odometer first.');
       return;
     }
-    // STRICT 500M GEOFENCE ENFORCEMENT: Check-in ONLY allowed within 500m of Allocated School (e.g. Velammal Mogappair)
-    if (!isWithin500m) {
-      Alert.alert(
-        '❌ Check-In Blocked: Outside 500m Limit',
-        `Today's Allocated Duty Location:\n🏫 ${effectiveTarget.name} (${effectiveTarget.campus})\n📍 ${effectiveTarget.address}\n\nYour current location is ${distanceFromTargetMeters} meters away.\n\n⚠️ Check-in is strictly blocked outside the 500m radius. Please physically reach within 500 meters of the school campus to check in.`
-      );
-      return;
-    }
-
+    // Duty Check-In & Check-Out are allowed from ANYWHERE (School Check-In/Out enforces strict 200m geofence)
     try {
       const { status } = await ImagePicker.requestCameraPermissionsAsync();
       let photoUri = null;
@@ -1052,7 +1044,7 @@ export default function App() {
 
       Alert.alert(
         '✅ Geofence & Face Verified! Checked In 👤',
-        `• Allocated Location: ${effectiveTarget.name}\n• Geofence: ${distanceFromTargetMeters}m from campus (Within 500m Limit - PASSED)\n• Face Detection: PASSED (Real Face Verified)\n• Compressed Size: ${compressedSize} (<= 20 KB WebP)\n• Database: Synced to live MongoDB Atlas\n• Check-In Time: ${timeStr}\n• Vehicle: ${vehicle} (${startKm} KM)\n• Live Duty Timer Started!`
+        `• Allocated Location: ${effectiveTarget.name}\n• Geofence: ${distanceFromTargetMeters}m from campus (Within 200m Limit - PASSED)\n• Face Detection: PASSED (Real Face Verified)\n• Compressed Size: ${compressedSize} (<= 20 KB WebP)\n• Database: Synced to live MongoDB Atlas\n• Check-In Time: ${timeStr}\n• Vehicle: ${vehicle} (${startKm} KM)\n• Live Duty Timer Started!`
       );
     } catch (err) {
       Alert.alert('Error', 'Unable to process check-in: ' + err.message);
@@ -1072,8 +1064,8 @@ export default function App() {
     const startNum = parseFloat(startKm) || 0;
     const endNum = parseFloat(endKm) || 0;
 
-    if (endNum <= startNum) {
-      Alert.alert('Invalid Reading', `End odometer (${endNum} KM) must be greater than start (${startNum} KM).`);
+    if (endNum < startNum) {
+      Alert.alert('Invalid Reading', `End odometer (${endNum} KM) cannot be less than start (${startNum} KM).`);
       return;
     }
 
@@ -1151,7 +1143,7 @@ export default function App() {
       setCheckOutTime(timeStr);
 
       const distanceTraveled = (endNum - startNum).toFixed(1);
-      const rate = vehicle === 'BIKE' ? 3.5 : 8.0;
+      const rate = vehicle === 'BIKE' ? 4.0 : 6.0;
       const allowance = (parseFloat(distanceTraveled) * rate).toFixed(2);
 
       // Append to shift history with check-in and check-out photos
@@ -1167,7 +1159,7 @@ export default function App() {
         traveled: `${distanceTraveled} KM`,
         allowance: `₹${allowance}`,
         status: 'APPROVED',
-        geofence: `${distanceFromTargetMeters}m from campus (${isWithin500m ? 'Within 500M' : 'Outside 500M'})`,
+        geofence: `${distanceFromTargetMeters}m from campus (${isWithin200m ? 'Within 200M' : 'Outside 200M'})`,
         startPhotoUri: startPhotoUri,
         endPhotoUri: photoUri,
         photoSizeKb: compressedSize,
@@ -1220,20 +1212,20 @@ export default function App() {
   };
 
   const handleAddExpense = () => {
-    const maxCap = newExpenseCat === 'LOCAL' ? 150 : 300;
     const baseAmt = parseFloat(newExpenseAmount || '0') || 0;
-    const extrasAmt = teaCount * 20 + snackCount * 30;
+    const isOutstation = newExpenseCat === 'OUTSTATION';
+    const extrasAmt = isOutstation ? (teaCount * 20 + snackCount * 20) : 0;
     const totalAmt = baseAmt + extrasAmt;
 
     if (totalAmt <= 0) {
-      Alert.alert('Required', 'Enter food/travel amount or add Tea (₹20) / Snack (₹30).');
+      Alert.alert('Required', isOutstation ? 'Enter outstation amount or add Tea (₹20) / Snack (₹20).' : 'Enter Local food/travel amount (Max ₹150).');
       return;
     }
-    if (newExpenseCat === 'LOCAL' && baseAmt > 150) {
+    if (!isOutstation && baseAmt > 150) {
       Alert.alert('Local Limit ₹150', 'Local allowance (snacks/lunch) is capped at ₹150.');
       return;
     }
-    if (newExpenseCat === 'OUTSTATION' && baseAmt > 300) {
+    if (isOutstation && baseAmt > 300) {
       Alert.alert('Outstation Limit ₹300', 'Outstation allowance is capped at ₹300.');
       return;
     }
@@ -1243,8 +1235,8 @@ export default function App() {
     }
 
     const extraParts = [];
-    if (teaCount > 0) extraParts.push(`Tea x${teaCount} (₹${teaCount * 20})`);
-    if (snackCount > 0) extraParts.push(`Snack x${snackCount} (₹${snackCount * 30})`);
+    if (isOutstation && teaCount > 0) extraParts.push(`Tea x${teaCount} (₹${teaCount * 20})`);
+    if (isOutstation && snackCount > 0) extraParts.push(`Snack x${snackCount} (₹${snackCount * 20})`);
     const detailsText = [
       `${newExpenseCat === 'LOCAL' ? 'Local (Max ₹150)' : 'Outstation (Max ₹300)'}: ₹${baseAmt.toFixed(0)}`,
       ...extraParts,
@@ -1538,7 +1530,7 @@ export default function App() {
     fetchRealShiftsAndExpenses();
   }, [profile.empCode]);
 
-  // Auto Check-Out when employee moves outside 500m of a CHECKED_IN school
+  // Auto Check-Out when employee moves outside 200m of a CHECKED_IN school
   useEffect(() => {
     const checkedInSchools = todaysAssignedSchools.filter(
       (sch) => schoolVisitStates[sch.id]?.stage === 'CHECKED_IN'
@@ -1567,7 +1559,7 @@ export default function App() {
           }
           if (typeof tLat !== 'number' || typeof tLon !== 'number') continue;
           const distMeters = Math.round(getHaversineDistance(lat, lon, tLat, tLon));
-          const radius = sch.allowedRadiusMeters || 500;
+          const radius = sch.allowedRadiusMeters || 200;
           if (distMeters > radius) {
             const nowTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
             const res = await callApiWithFallback('/v1/mongo/school-visits/check-out', {
@@ -1919,11 +1911,11 @@ export default function App() {
       {/* ========================================================================= */}
       {activeTab === 'ATTENDANCE' && (
         <ScrollView contentContainerStyle={styles.content}>
-          {/* Strict 500M Allocated Location Geofence Card */}
-          <View style={[styles.geofenceCard, isWithin500m ? styles.geoCardPass : styles.geoCardAlert]}>
+          {/* Duty GPS Status Card (Check-In/Out Allowed Anywhere; School Check-In Requires 200m) */}
+          <View style={[styles.geofenceCard, styles.geoCardPass]}>
             <View style={styles.geoRow}>
               <Text style={styles.geoTitle}>
-                {isWithin500m ? '📍 GEOFENCE APPROVED: WITHIN 500M' : '⛔ GEOFENCE BLOCKED: OUTSIDE 500M'}
+                📍 LIVE GPS ACTIVE — DUTY CHECK-IN ANYWHERE
               </Text>
               <TouchableOpacity onPress={() => refreshLocation()} style={styles.refreshBtn}>
                 <Text style={styles.refreshBtnText}>🔄 Refresh GPS</Text>
@@ -1931,18 +1923,16 @@ export default function App() {
             </View>
 
             <View style={styles.allocatedBox}>
-              <Text style={styles.allocatedLabel}>TODAY'S ALLOCATED DUTY LOCATION:</Text>
+              <Text style={styles.allocatedLabel}>TODAY'S SCHEDULED SCHOOL:</Text>
               <Text style={styles.allocatedSchoolName}>🏫 {effectiveTarget.name}</Text>
               <Text style={styles.allocatedCampusText}>📍 {effectiveTarget.campus} • {effectiveTarget.address}</Text>
             </View>
 
             <Text style={styles.geoDesc}>
-              Distance to Campus: <Text style={styles.boldText}>{distanceFromTargetMeters} meters</Text> (Max Allowed: 500m)
+              Distance to Selected School: <Text style={styles.boldText}>{distanceFromTargetMeters} meters</Text>
             </Text>
-            <Text style={[styles.geoSub, { color: isWithin500m ? '#065F46' : '#991B1B', fontWeight: 'bold' }]}>
-              {isWithin500m
-                ? '✅ You are within 500 meters of the allocated campus. Check-in unlocked!'
-                : `❌ Check-in BLOCKED: You are ${distanceFromTargetMeters}m away. You must be within 500m of ${effectiveTarget.name} to check in.`}
+            <Text style={[styles.geoSub, { color: '#065F46', fontWeight: 'bold' }]}>
+              ✅ Duty Check-In &amp; Check-Out allowed anywhere. School Check-In requires within 200m.
             </Text>
 
             {/* Target Location Quick Selector */}
@@ -2145,7 +2135,7 @@ export default function App() {
               <View style={styles.activeShiftSummary}>
                 <Text style={styles.activeShiftText}>Shift Started: <Text style={styles.boldText}>{checkInTime}</Text></Text>
                 <Text style={styles.activeShiftText}>Start Reading: <Text style={styles.boldText}>{startKm} KM</Text></Text>
-                <Text style={styles.activeShiftText}>Rate: <Text style={styles.boldText}>{vehicle === 'BIKE' ? '₹3.50' : '₹8.00'}/KM</Text></Text>
+                <Text style={styles.activeShiftText}>Rate: <Text style={styles.boldText}>{vehicle === 'BIKE' ? '₹4.00' : '₹6.00'}/KM</Text></Text>
               </View>
 
               <Text style={styles.sectionLabel}>ENDING ODOMETER READING (KM)</Text>
@@ -2265,7 +2255,7 @@ export default function App() {
                 <View style={styles.kpiCard}>
                   <Text style={styles.kpiLabel}>KM TRAVELED</Text>
                   <Text style={styles.kpiValue}>{realKm.toFixed(1)} <Text style={styles.kpiSub}>KM</Text></Text>
-                  <Text style={styles.kpiTag}>{vehicle === 'CAR' ? '₹8.00/KM Car' : '₹3.50/KM Bike'}</Text>
+                  <Text style={styles.kpiTag}>{vehicle === 'CAR' ? '₹6.00/KM Car' : '₹4.00/KM Bike'}</Text>
                 </View>
 
                 <View style={styles.kpiCard}>
@@ -2424,7 +2414,7 @@ export default function App() {
                     {vehicle === 'BIKE' ? 'Bike (TN-09-CB-4412)' : 'Car (TN-09-AX-9910)'}
                   </Text>
                   <Text style={styles.historyGeoText}>
-                    📍 Allocated Geofence: {distanceFromTargetMeters}m from campus ({isWithin500m ? 'Within 500M' : 'Outside 500M'})
+                    📍 Allocated Geofence: {distanceFromTargetMeters}m from campus ({isWithin200m ? 'Within 200M' : 'Outside 200M'})
                   </Text>
 
                   <View style={styles.historyRow}>
@@ -2556,7 +2546,7 @@ export default function App() {
                 {travelClaims.length === 0 ? (
                   <View style={styles.expenseCard}>
                     <Text style={styles.expenseDetails}>No Local / Outstation food claims submitted yet.</Text>
-                    <Text style={styles.expenseDate}>Tap &quot;+ Claim Expense&quot; to claim Local (₹150), Outstation (₹300), + Tea (₹20), + Snack (₹30).</Text>
+                    <Text style={styles.expenseDate}>Tap &quot;+ Claim Expense&quot; to claim Local (₹150) or Outstation (₹300 + Tea ₹20 / Snack ₹20).</Text>
                   </View>
                 ) : (
                   travelClaims.map((exp) => (
@@ -2701,7 +2691,7 @@ export default function App() {
           {/* Route Sequence Notice */}
           <View style={styles.routeNoticeCard}>
             <Text style={styles.routeNoticeText}>
-              📌 <Text style={styles.boldText}>Route Policy:</Text> Complete visits in scheduled sequence. Check-in is validated by 500m campus geofence + live camera selfie.
+              📌 <Text style={styles.boldText}>Route Policy:</Text> Complete visits in scheduled sequence. Check-in is validated by 200m campus geofence + live camera selfie.
             </Text>
           </View>
 
@@ -2801,7 +2791,7 @@ export default function App() {
                             )
                           )
                         : null;
-                    const withinSchool500 = liveSchoolDist !== null ? liveSchoolDist <= 500 : false;
+                    const withinSchool500 = liveSchoolDist !== null ? liveSchoolDist <= 200 : false;
                     return (
                       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flex: 1 }}>
                         <Text
@@ -2816,8 +2806,8 @@ export default function App() {
                         >
                           {liveSchoolDist !== null
                             ? withinSchool500
-                              ? `📍 ${liveSchoolDist}m away • Within 500m (Check-In/Out Allowed)`
-                              : `📍 ${liveSchoolDist}m away • Outside 500m (Move closer)`
+                              ? `📍 ${liveSchoolDist}m away • Within 200m (Check-In/Out Allowed)`
+                              : `📍 ${liveSchoolDist}m away • Outside 200m (Move closer)`
                             : sch.geoProof}
                         </Text>
                         <TouchableOpacity
@@ -3717,6 +3707,10 @@ export default function App() {
                   onPress={() => {
                     setNewExpenseCat(cat.id);
                     setNewExpenseAmount(cat.id === 'LOCAL' ? '150' : '300');
+                    if (cat.id === 'LOCAL') {
+                      setTeaCount(0);
+                      setSnackCount(0);
+                    }
                   }}
                 >
                   <Text style={[styles.catBtnText, newExpenseCat === cat.id && styles.textWhite]}>
@@ -3737,33 +3731,37 @@ export default function App() {
               onChangeText={setNewExpenseAmount}
             />
 
-            <Text style={styles.modalLabel}>Additional Tea &amp; Snack</Text>
-            <View style={{ flexDirection: 'row', gap: 8, marginBottom: 10 }}>
-              <TouchableOpacity
-                onPress={() => setTeaCount((c) => c + 1)}
-                style={{ flex: 1, backgroundColor: '#E0F2F1', borderWidth: 1, borderColor: '#80CBC4', paddingVertical: 9, borderRadius: 8, alignItems: 'center' }}
-              >
-                <Text style={{ fontSize: 12, fontWeight: '800', color: '#063B36' }}>➕ Tea (₹20) {teaCount > 0 ? `• x${teaCount}` : ''}</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                onPress={() => setSnackCount((c) => c + 1)}
-                style={{ flex: 1, backgroundColor: '#FFF4EC', borderWidth: 1, borderColor: '#FDBA74', paddingVertical: 9, borderRadius: 8, alignItems: 'center' }}
-              >
-                <Text style={{ fontSize: 12, fontWeight: '800', color: '#C2410C' }}>➕ Snack (₹30) {snackCount > 0 ? `• x${snackCount}` : ''}</Text>
-              </TouchableOpacity>
-              {(teaCount > 0 || snackCount > 0) && (
-                <TouchableOpacity
-                  onPress={() => { setTeaCount(0); setSnackCount(0); }}
-                  style={{ backgroundColor: '#FEE2E2', paddingHorizontal: 10, justifyContent: 'center', borderRadius: 8 }}
-                >
-                  <Text style={{ fontSize: 11, fontWeight: '800', color: '#B91C1C' }}>Reset</Text>
-                </TouchableOpacity>
-              )}
-            </View>
+            {newExpenseCat === 'OUTSTATION' && (
+              <>
+                <Text style={styles.modalLabel}>Additional Tea &amp; Snack (Outstation Only)</Text>
+                <View style={{ flexDirection: 'row', gap: 8, marginBottom: 10 }}>
+                  <TouchableOpacity
+                    onPress={() => setTeaCount((c) => c + 1)}
+                    style={{ flex: 1, backgroundColor: '#E0F2F1', borderWidth: 1, borderColor: '#80CBC4', paddingVertical: 9, borderRadius: 8, alignItems: 'center' }}
+                  >
+                    <Text style={{ fontSize: 12, fontWeight: '800', color: '#063B36' }}>➕ Tea (₹20) {teaCount > 0 ? `• x${teaCount}` : ''}</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    onPress={() => setSnackCount((c) => c + 1)}
+                    style={{ flex: 1, backgroundColor: '#FFF4EC', borderWidth: 1, borderColor: '#FDBA74', paddingVertical: 9, borderRadius: 8, alignItems: 'center' }}
+                  >
+                    <Text style={{ fontSize: 12, fontWeight: '800', color: '#C2410C' }}>➕ Snack (₹20) {snackCount > 0 ? `• x${snackCount}` : ''}</Text>
+                  </TouchableOpacity>
+                  {(teaCount > 0 || snackCount > 0) && (
+                    <TouchableOpacity
+                      onPress={() => { setTeaCount(0); setSnackCount(0); }}
+                      style={{ backgroundColor: '#FEE2E2', paddingHorizontal: 10, justifyContent: 'center', borderRadius: 8 }}
+                    >
+                      <Text style={{ fontSize: 11, fontWeight: '800', color: '#B91C1C' }}>Reset</Text>
+                    </TouchableOpacity>
+                  )}
+                </View>
+              </>
+            )}
 
             <View style={{ backgroundColor: '#F5F8F7', padding: 8, borderRadius: 8, marginBottom: 10, borderWidth: 1, borderColor: '#D5E5E2' }}>
               <Text style={{ fontSize: 12, fontWeight: '800', color: '#063B36' }}>
-                Total Claim: ₹{((parseFloat(newExpenseAmount || '0') || 0) + teaCount * 20 + snackCount * 30).toFixed(2)}
+                Total Claim: ₹{((parseFloat(newExpenseAmount || '0') || 0) + (newExpenseCat === 'OUTSTATION' ? (teaCount * 20 + snackCount * 20) : 0)).toFixed(2)}
               </Text>
             </View>
 

@@ -135,17 +135,7 @@ router.post('/check-in', uploadMiddleware.single('photo'), async (req: Request, 
       deviceUuid,
     } = req.body;
 
-    // Strict 500m Allocated Location Geofence Validation
-    if (distanceFromTargetMeters !== undefined && distanceFromTargetMeters !== null) {
-      const targetDist = parseInt(distanceFromTargetMeters, 10);
-      if (!isNaN(targetDist) && targetDist > 500) {
-        return res.status(400).json({
-          success: false,
-          isGeofenceBlocked: true,
-          message: `❌ Check-In Blocked: Outside 500m Geofence. You are currently ${targetDist} meters away from your allocated location: ${allocatedLocationName || 'Velammal School, Mogappair'}. Check-in is strictly restricted to within 500 meters of the school campus.`,
-        });
-      }
-    }
+    // Duty Check-In is allowed from anywhere (School Check-In enforces strict 200m geofence)
 
     let buffer: Buffer | null = null;
     if (req.file) {
@@ -207,7 +197,7 @@ router.post('/check-in', uploadMiddleware.single('photo'), async (req: Request, 
         latitude: parseFloat(targetLatitude) || 13.0886,
         longitude: parseFloat(targetLongitude) || 80.1748,
         distanceMeters: parseInt(distanceFromTargetMeters) || 120,
-        isWithin500m: (parseInt(distanceFromTargetMeters) || 120) <= 500,
+        isWithin200m: (parseInt(distanceFromTargetMeters) || 120) <= 200,
       },
       dutyTimer: '00:00:00',
       status: 'ACTIVE',
@@ -283,7 +273,7 @@ router.post('/check-out', uploadMiddleware.single('photo'), async (req: Request,
     const start = shift.startKm || 0;
     const end = parseFloat(endKm) || start + 32.5;
     const traveled = +(end - start).toFixed(1);
-    const rate = shift.vehicle === 'CAR' ? 8.0 : 3.5;
+    const rate = shift.vehicle === 'CAR' ? 6.0 : 4.0;
     const allowance = +(traveled * rate).toFixed(2);
 
     shift.endKm = end;
@@ -352,8 +342,8 @@ router.post('/seed', async (req: Request, res: Response) => {
       deviceUuid: 'SECURE-HWID-8821-X99',
       monthlyTarget: '15 School Contracts',
       vehicles: [
-        { vehicleType: 'BIKE', registrationNumber: 'TN-09-CB-4412', ratePerKm: 3.5 },
-        { vehicleType: 'CAR', registrationNumber: 'TN-09-AX-9910', ratePerKm: 8.0 },
+        { vehicleType: 'BIKE', registrationNumber: 'TN-09-CB-4412', ratePerKm: 4.0 },
+        { vehicleType: 'CAR', registrationNumber: 'TN-09-AX-9910', ratePerKm: 6.0 },
       ],
     });
 
@@ -1213,7 +1203,7 @@ router.get('/schools', async (req: Request, res: Response) => {
           visitTime: '10:00 AM',
           whatWasDone: 'Completed Term 2 STEM kit verification (240 boxes) and signed Principal acknowledgement.',
           outcomeTag: 'KIT_DELIVERY',
-          geofenceStatus: 'Within 500m (85m - Verified)',
+          geofenceStatus: 'Within 200m (85m - Verified)',
         },
         {
           schoolId: String(seededSchools[0]._id),
@@ -1226,7 +1216,7 @@ router.get('/schools', async (req: Request, res: Response) => {
           visitTime: '02:30 PM',
           whatWasDone: 'Conducted Robotics & AI faculty training session for 14 science teachers.',
           outcomeTag: 'STEM_DEMO',
-          geofenceStatus: 'Within 500m (110m - Verified)',
+          geofenceStatus: 'Within 200m (110m - Verified)',
         },
         {
           schoolId: String(seededSchools[0]._id),
@@ -1239,7 +1229,7 @@ router.get('/schools', async (req: Request, res: Response) => {
           visitTime: '11:15 AM',
           whatWasDone: 'Collected Term 2 fee cheque (#442109) and submitted annual renewal schedule.',
           outcomeTag: 'FEE_COLLECTION',
-          geofenceStatus: 'Within 500m (90m - Verified)',
+          geofenceStatus: 'Within 200m (90m - Verified)',
         },
         {
           schoolId: String(seededSchools[5]._id),
@@ -1252,7 +1242,7 @@ router.get('/schools', async (req: Request, res: Response) => {
           visitTime: '04:45 PM',
           whatWasDone: 'Delivered 70 student RFID smart tags and calibrated gate attendance scanner.',
           outcomeTag: 'KIT_DELIVERY',
-          geofenceStatus: 'Within 500m (150m - Verified)',
+          geofenceStatus: 'Within 200m (150m - Verified)',
         },
         {
           schoolId: String(seededSchools[5]._id),
@@ -1265,7 +1255,7 @@ router.get('/schools', async (req: Request, res: Response) => {
           visitTime: '10:30 AM',
           whatWasDone: 'Met Director Mr. David for 2027 smart classroom expansion quote.',
           outcomeTag: 'RENEWAL_MEETING',
-          geofenceStatus: 'Within 500m (135m - Verified)',
+          geofenceStatus: 'Within 200m (135m - Verified)',
         },
         {
           schoolId: String(seededSchools[7]._id),
@@ -1278,7 +1268,7 @@ router.get('/schools', async (req: Request, res: Response) => {
           visitTime: '09:45 AM',
           whatWasDone: 'Presented Techno School Coding & AI textbook samples to Principal.',
           outcomeTag: 'STEM_DEMO',
-          geofenceStatus: 'Within 500m (140m - Verified)',
+          geofenceStatus: 'Within 200m (140m - Verified)',
         },
         {
           schoolId: String(seededSchools[9]._id),
@@ -1291,7 +1281,7 @@ router.get('/schools', async (req: Request, res: Response) => {
           visitTime: '11:00 AM',
           whatWasDone: 'Live interactive STEM lab demo for Class 6-9 coordinators.',
           outcomeTag: 'STEM_DEMO',
-          geofenceStatus: 'Within 500m (105m - Verified)',
+          geofenceStatus: 'Within 200m (105m - Verified)',
         },
       ]);
     }
@@ -1568,7 +1558,7 @@ router.post('/school-visits/check-in', async (req: Request, res: Response) => {
         visitTime: nowTime,
         whatWasDone: 'Checked in at school campus (Visit in progress)',
         outcomeTag: 'CHECK_IN',
-        geofenceStatus: geofenceStatus || 'Within 500m (Verified)',
+        geofenceStatus: geofenceStatus || 'Within 200m (Verified)',
         schoolCheckInTime: nowTime,
         schoolCheckInPhotoBase64: compressedInB64,
         visitStage: 'CHECKED_IN',
@@ -1952,7 +1942,7 @@ router.post('/school-visits', async (req: Request, res: Response) => {
       visitTime: visitTime || new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       whatWasDone,
       outcomeTag: outcomeTag || orderStatus || 'CHECK_IN',
-      geofenceStatus: geofenceStatus || 'Within 500m (Verified)',
+      geofenceStatus: geofenceStatus || 'Within 200m (Verified)',
       followUpDate: followUpDate || '',
       contactPerson: contactPerson || '',
       contactPhone: contactPhone || '',
@@ -2076,7 +2066,7 @@ async function ensureThreeUsersOnly() {
         territory: 'North Chennai (600037)',
         deviceUuid: 'SECURE-HWID-101-ISR',
         monthlyTarget: '80 Schools / 30 Orders Confirmed',
-        vehicles: [{ vehicleType: 'BIKE', registrationNumber: 'TN-09-TS-1010', ratePerKm: 3.5 }],
+        vehicles: [{ vehicleType: 'BIKE', registrationNumber: 'TN-09-TS-1010', ratePerKm: 4.0 }],
       },
       {
         name: 'Karthik Rajan',
@@ -2200,7 +2190,7 @@ router.post('/users', async (req: Request, res: Response) => {
       assignedManagerName: assignedManagerName || '',
       deviceUuid: `DEV-${String(employeeCode).trim().toUpperCase()}`,
       monthlyTarget: monthlyTarget || (role !== 'SUPER_ADMIN' ? '60 Schools / 30 Orders Confirmed' : 'Corporate Governance'),
-      vehicles: role !== 'SUPER_ADMIN' ? [{ vehicleType: 'BIKE', registrationNumber: 'TN-09-TS-0001', ratePerKm: 3.5 }] : [],
+      vehicles: role !== 'SUPER_ADMIN' ? [{ vehicleType: 'BIKE', registrationNumber: 'TN-09-TS-0001', ratePerKm: 4.0 }] : [],
     });
     await user.save();
     const { password: _, ...safeUser } = user.toObject();

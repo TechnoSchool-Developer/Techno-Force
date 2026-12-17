@@ -777,7 +777,7 @@ export default function DashboardPage() {
             claimedKm: `${s.traveledKm || 0} KM`,
             status: s.status,
             discrepancy: `${s.discrepancyPercent || 1.2}%`,
-            rate: s.vehicle === 'CAR' ? '₹8.00/KM' : '₹3.50/KM',
+            rate: s.vehicle === 'CAR' ? '₹6.00/KM' : '₹4.00/KM',
             allowance: `₹${(s.allowance || 0).toFixed(2)}`,
             checkInPhoto: checkInImg,
             checkInPhotoSize: s.startPhotoSizeKb ? `${s.startPhotoSizeKb} KB` : '43.2 KB',
@@ -788,9 +788,9 @@ export default function DashboardPage() {
             checkInLocation: s.allocatedLocation
               ? `${s.allocatedLocation.name} (${s.allocatedLocation.distanceMeters || 120}m away)`
               : (s.checkInLocation?.address || 'Velammal School, Mogappair (120m away)'),
-            geofence: (s.allocatedLocation ? s.allocatedLocation.isWithin500m : (s.checkInLocation?.isWithin1Km !== false))
-              ? `Within 500m (${s.allocatedLocation?.distanceMeters || 120}m - Velammal Mogappair)`
-              : `Outside 500m (${s.allocatedLocation?.distanceMeters || 13676}m - Flagged)`,
+            geofence: (s.allocatedLocation ? s.allocatedLocation.isWithin200m : (s.checkInLocation?.isWithin1Km !== false))
+              ? `Within 200m (${s.allocatedLocation?.distanceMeters || 120}m - Velammal Mogappair)`
+              : `Outside 200m (${s.allocatedLocation?.distanceMeters || 13676}m - Flagged)`,
             deviceUuid: s.deviceUuid || 'SECURE-HWID-8821-X99',
           };
         });
@@ -2395,7 +2395,7 @@ export default function DashboardPage() {
                                 </p>
                               )}
                               <p className="text-[11px] text-emerald-700 font-medium">
-                                📍 Geofence: {v.geofenceStatus || 'Within 500m (Verified)'}
+                                📍 Geofence: {v.geofenceStatus || 'Within 200m (Verified)'}
                               </p>
                             </div>
                           ))}
@@ -3236,7 +3236,7 @@ export default function DashboardPage() {
                             </p>
                             <p className="text-xs text-slate-600 mt-0.5">
                               Date: {v.visitDate} • In: {v.schoolCheckInTime || '-'} • Out: {v.schoolCheckOutTime || '-'}
-                              {v.isAutoCheckout ? ' (Auto Check-Out >500m)' : ''}
+                              {v.isAutoCheckout ? ' (Auto Check-Out >200m)' : ''}
                             </p>
                             {v.recheckInReason && (
                               <p className="text-xs text-slate-500 mt-0.5">Reason: {v.recheckInReason}</p>
@@ -3542,7 +3542,7 @@ export default function DashboardPage() {
                             </p>
                             <p className="text-xs text-slate-600 mt-0.5">
                               Date: {v.visitDate} • In: {v.schoolCheckInTime || '-'} • Out: {v.schoolCheckOutTime || '-'}
-                              {v.isAutoCheckout ? ' (Auto Check-Out >500m)' : ''}
+                              {v.isAutoCheckout ? ' (Auto Check-Out >200m)' : ''}
                             </p>
                             {v.recheckInReason && (
                               <p className="text-xs text-slate-500 mt-0.5">Reason: {v.recheckInReason}</p>
@@ -3863,7 +3863,7 @@ export default function DashboardPage() {
                             </p>
                             <p className="text-xs text-slate-600 mt-0.5">
                               Date: {v.visitDate} • In: {v.schoolCheckInTime || '-'} • Out: {v.schoolCheckOutTime || '-'}
-                              {v.isAutoCheckout ? ' (Auto Check-Out >500m)' : ''}
+                              {v.isAutoCheckout ? ' (Auto Check-Out >200m)' : ''}
                             </p>
                             {v.recheckInReason && (
                               <p className="text-xs text-slate-500 mt-0.5">Reason: {v.recheckInReason}</p>

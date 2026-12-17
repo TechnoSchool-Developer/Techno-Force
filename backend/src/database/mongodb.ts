@@ -542,7 +542,7 @@ const SchoolVisitLogSchema = new mongoose.Schema<ISchoolVisitLog>(
     visitTime: { type: String, required: true },
     whatWasDone: { type: String, required: true },
     outcomeTag: { type: String, default: 'CHECK_IN' },
-    geofenceStatus: { type: String, default: 'Within 500m (Verified)' },
+    geofenceStatus: { type: String, default: 'Within 200m (Verified)' },
     followUpDate: { type: String, default: '' },
     contactPerson: { type: String, default: '' },
     contactPhone: { type: String, default: '' },
