@@ -703,12 +703,17 @@ export default function DashboardPage() {
   const [auditModalShift, setAuditModalShift] = useState<any | null>(null);
 
   // Super Admin Attendance Calendar & Status Filter State (Defaults to Today)
-  const [selectedAttendanceDate, setSelectedAttendanceDate] = useState<string>(() => new Date().toISOString().split('T')[0]); // YYYY-MM-DD
+  const getLocalTodayIso = () => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  };
+  const [selectedAttendanceDate, setSelectedAttendanceDate] = useState<string>(() => getLocalTodayIso()); // YYYY-MM-DD
   const [attendanceFilter, setAttendanceFilter] = useState<'ALL' | 'PRESENT' | 'CHECKED_IN' | 'CHECKED_OUT' | 'ABSENT' | 'FLAGGED'>('ALL');
   const [isCalendarPickerOpen, setIsCalendarPickerOpen] = useState(false);
 
   const formatAttendanceDate = (dateStr: string) => {
-    const [y, m, d] = dateStr.split('-').map(Number);
+    const safeStr = /^\d{4}-\d{2}-\d{2}/.test(String(dateStr || '')) ? String(dateStr).slice(0, 10) : getLocalTodayIso();
+    const [y, m, d] = safeStr.split('-').map(Number);
     const dateObj = new Date(y, m - 1, d);
     const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
     const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -716,7 +721,8 @@ export default function DashboardPage() {
   };
 
   const stepAttendanceDate = (delta: number) => {
-    const [y, m, d] = selectedAttendanceDate.split('-').map(Number);
+    const safeStr = /^\d{4}-\d{2}-\d{2}/.test(String(selectedAttendanceDate || '')) ? selectedAttendanceDate.slice(0, 10) : getLocalTodayIso();
+    const [y, m, d] = safeStr.split('-').map(Number);
     const dateObj = new Date(y, m - 1, d + delta);
     const newY = dateObj.getFullYear();
     const newM = String(dateObj.getMonth() + 1).padStart(2, '0');
@@ -758,9 +764,14 @@ export default function DashboardPage() {
               : `${API_BASE}${s.endPhotoUrl}`;
           }
 
-          const shiftDay = s.shiftDate
-            ? new Date(s.shiftDate).toISOString().split('T')[0]
-            : '2026-11-19';
+          const shiftSource = s.shiftDate || s.date || s.checkInTime || s.createdAt;
+          const shiftDay = shiftSource
+            ? (() => {
+                const dt = new Date(shiftSource);
+                if (isNaN(dt.getTime())) return String(shiftSource).slice(0, 10);
+                return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+              })()
+            : getLocalTodayIso();
 
           return {
             id: s._id || s.id,
@@ -1682,8 +1693,8 @@ export default function DashboardPage() {
                       <ChevronLeft className="w-4 h-4" />
                     </button>
                     <button
-                      onClick={() => setSelectedAttendanceDate('2026-11-19')}
-                      className={`px-3 py-1 text-xs font-bold rounded-md transition ${selectedAttendanceDate === '2026-11-19' ? 'bg-[#009788] text-white shadow-xs' : 'hover:bg-white text-slate-700'}`}
+                      onClick={() => setSelectedAttendanceDate(getLocalTodayIso())}
+                      className={`px-3 py-1 text-xs font-bold rounded-md transition ${selectedAttendanceDate === getLocalTodayIso() ? 'bg-[#009788] text-white shadow-xs' : 'hover:bg-white text-slate-700'}`}
                     >
                       Today
                     </button>
@@ -1700,7 +1711,7 @@ export default function DashboardPage() {
                     <div className="bg-blue-50 text-blue-900 border border-blue-200 px-3.5 py-1.5 rounded-lg font-bold text-sm flex items-center gap-2">
                       <CalendarDays className="w-4 h-4 text-blue-600" />
                       <span>{formatAttendanceDate(selectedAttendanceDate)}</span>
-                      {selectedAttendanceDate === '2026-11-19' && (
+                      {selectedAttendanceDate === getLocalTodayIso() && (
                         <span className="bg-emerald-500 text-white text-[10px] px-1.5 py-0.5 rounded font-bold uppercase tracking-wider">
                           Live Active
                         </span>
@@ -1726,10 +1737,10 @@ export default function DashboardPage() {
                   <div className="hidden lg:flex items-center gap-1 text-xs text-slate-500 mr-2">
                     <span className="font-semibold text-slate-400 mr-1">Quick Select:</span>
                     {[
-                      { label: 'Nov 16', date: '2026-11-16' },
-                      { label: 'Nov 17', date: '2026-11-17' },
-                      { label: 'Nov 18', date: '2026-11-18' },
-                      { label: 'Nov 19', date: '2026-11-19' },
+                      { label: 'Dec 15', date: '2026-12-15' },
+                      { label: 'Dec 16', date: '2026-12-16' },
+                      { label: 'Dec 17', date: '2026-12-17' },
+                      { label: 'Today', date: getLocalTodayIso() },
                     ].map((p) => (
                       <button
                         key={p.date}
@@ -1759,7 +1770,7 @@ export default function DashboardPage() {
                 <div className="mt-4 pt-4 border-t border-slate-200">
                   <div className="flex items-center justify-between mb-3">
                     <div className="flex items-center gap-2">
-                      <span className="font-bold text-slate-800 text-sm">📅 November 2026 Attendance Schedule</span>
+                      <span className="font-bold text-slate-800 text-sm">📅 December 2026 Attendance Schedule</span>
                       <span className="text-xs text-slate-500">• Click any date to scope fleet attendance logs</span>
                     </div>
                     <div className="flex items-center gap-3 text-[11px] text-slate-500">
@@ -1771,16 +1782,19 @@ export default function DashboardPage() {
 
                   <div className="grid grid-cols-7 gap-1.5 text-center">
                     {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((dw) => (
-                      <div key={dw} className={`text-xs font-bold py-1 ${dw === 'Sun' || dw === 'Sat' ? 'text-slate-400' : 'text-slate-600'}`}>
+                      <div key={dw} className={`text-xs font-bold py-1 ${dw === 'Sun' ? 'text-slate-400' : 'text-slate-600'}`}>
                         {dw}
                       </div>
                     ))}
-                    {Array.from({ length: 30 }, (_, i) => i + 1).map((dayNum) => {
-                      const dayDateStr = `2026-11-${String(dayNum).padStart(2, '0')}`;
+                    {Array.from({ length: 2 }, (_, p) => (
+                      <div key={`pad-${p}`} className="p-2" />
+                    ))}
+                    {Array.from({ length: 31 }, (_, i) => i + 1).map((dayNum) => {
+                      const dayDateStr = `2026-12-${String(dayNum).padStart(2, '0')}`;
                       const isSelected = selectedAttendanceDate === dayDateStr;
-                      const isToday = dayNum === 19;
-                      const isWeekend = [1, 7, 8, 14, 15, 21, 22, 28, 29].includes(dayNum);
-                      const hasRecordedData = dayNum <= 19;
+                      const isToday = dayDateStr === getLocalTodayIso();
+                      const isWeekend = [6, 13, 20, 27].includes(dayNum);
+                      const hasRecordedData = shifts.some((sh: any) => sh.date === dayDateStr);
 
                       return (
                         <button
