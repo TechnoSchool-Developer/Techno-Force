@@ -13,8 +13,83 @@ import {
 } from '../database/mongodb';
 import { detectHumanFace } from '../services/face-detection.service';
 import { compressImageTo50Kb, uploadMiddleware } from '../services/storage.service';
+import { detectOdometerPhoto } from '../services/odometer-detection.service';
 
 const router = Router();
+
+/**
+ * POST /v1/mongo/shifts/ping
+ * Updates real-time live GPS coordinates for an active shift (Live Radar Map).
+ */
+router.post('/shifts/ping', async (req: Request, res: Response) => {
+  try {
+    const { shiftId, employeeCode, latitude, longitude, speed } = req.body;
+    const lat = parseFloat(latitude);
+    const lng = parseFloat(longitude);
+    if (isNaN(lat) || isNaN(lng)) {
+      return res.status(400).json({ success: false, message: 'Valid latitude and longitude are required.' });
+    }
+
+    let shift: any = null;
+    if (shiftId) {
+      shift = await (ShiftModel as any).findById(shiftId);
+    }
+    if (!shift && employeeCode) {
+      shift = await (ShiftModel as any).findOne({ employeeCode, status: 'ACTIVE' }).sort({ createdAt: -1 });
+    }
+    if (!shift) {
+      return res.status(404).json({ success: false, message: 'Active shift not found for GPS ping.' });
+    }
+
+    shift.liveLocation = {
+      latitude: lat,
+      longitude: lng,
+      speed: speed || 'On Field',
+      updatedAt: new Date(),
+    };
+    await shift.save();
+
+    return res.json({
+      success: true,
+      data: shift.liveLocation,
+    });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+/**
+ * POST /v1/mongo/detect-odometer
+ * Verifies live odometer photo (rejects blank walls/dark lenses), compresses <= 20KB, and optionally reads KM digits.
+ */
+router.post('/detect-odometer', uploadMiddleware.single('photo'), async (req: Request, res: Response) => {
+  try {
+    const { imageBase64 } = req.body;
+    let buffer: Buffer | null = null;
+    if (req.file) {
+      buffer = req.file.buffer;
+    } else if (imageBase64) {
+      const clean = String(imageBase64).replace(/^data:image\/\w+;base64,/, '');
+      buffer = Buffer.from(clean, 'base64');
+    }
+    if (!buffer) {
+      return res.status(400).json({ success: false, isOdometer: false, message: 'No odometer image provided.' });
+    }
+    const result = await detectOdometerPhoto(buffer);
+    if (!result.isOdometer) {
+      return res.status(400).json({ success: false, ...result });
+    }
+    const compressed = await compressImageTo50Kb(buffer, 'odometer', 'odo');
+    return res.json({
+      success: true,
+      ...result,
+      photoBase64: compressed.base64Data,
+      photoSizeKb: compressed.sizeKb,
+    });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, isOdometer: false, message: error.message });
+  }
+});
 
 /**
  * GET /v1/mongo/status
@@ -126,6 +201,7 @@ router.post('/check-in', uploadMiddleware.single('photo'), async (req: Request, 
       startKm,
       startPhotoUrl,
       imageBase64,
+      startOdometerPhotoBase64,
       latitude,
       longitude,
       distanceFromBaseMeters,
@@ -135,6 +211,27 @@ router.post('/check-in', uploadMiddleware.single('photo'), async (req: Request, 
       distanceFromTargetMeters,
       deviceUuid,
     } = req.body;
+
+    const parsedStartKm = parseFloat(startKm);
+    if (isNaN(parsedStartKm) || parsedStartKm < 0) {
+      return res.status(400).json({
+        success: false,
+        message: '❌ Check-In Blocked: Valid Starting Odometer KM reading is required.',
+      });
+    }
+
+    if (startOdometerPhotoBase64) {
+      const cleanOdoB64 = String(startOdometerPhotoBase64).replace(/^data:image\/\w+;base64,/, '');
+      const odoBuffer = Buffer.from(cleanOdoB64, 'base64');
+      const odoCheck = await detectOdometerPhoto(odoBuffer);
+      if (!odoCheck.isOdometer) {
+        return res.status(400).json({
+          success: false,
+          isOdometer: false,
+          message: odoCheck.message,
+        });
+      }
+    }
 
     // Duty Check-In is allowed from anywhere (School Check-In enforces strict 200m geofence)
 
@@ -181,18 +278,26 @@ router.post('/check-in', uploadMiddleware.single('photo'), async (req: Request, 
       vehicle: vehicle || 'BIKE',
       shiftDate: new Date(),
       checkInTime: new Date(),
-      startKm: parseFloat(startKm) || 45210.5,
+      startKm: parsedStartKm,
       startPhotoUrl: finalPhotoUrl || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=500&auto=format&fit=crop&q=80',
       startPhotoBase64: finalBase64,
       startPhotoSizeKb: photoSizeKb,
       checkInFaceVerified: true,
       checkInLocation: {
-        latitude: parseFloat(latitude) || 13.0827,
-        longitude: parseFloat(longitude) || 80.2707,
-        address: 'Techno Sales Regional Office',
-        distanceFromBaseMeters: parseInt(distanceFromBaseMeters) || 180,
-        isWithin1Km: (parseInt(distanceFromBaseMeters) || 180) <= 1000,
+        latitude: !isNaN(parseFloat(latitude)) ? parseFloat(latitude) : undefined,
+        longitude: !isNaN(parseFloat(longitude)) ? parseFloat(longitude) : undefined,
+        address: 'Live GPS Check-In',
+        distanceFromBaseMeters: parseInt(distanceFromBaseMeters) || 0,
+        isWithin1Km: true,
       },
+      liveLocation: !isNaN(parseFloat(latitude)) && !isNaN(parseFloat(longitude))
+        ? {
+            latitude: parseFloat(latitude),
+            longitude: parseFloat(longitude),
+            speed: 'Checked In',
+            updatedAt: new Date(),
+          }
+        : undefined,
       allocatedLocation: {
         name: allocatedLocationName || 'Velammal Matriculation Higher Sec School (Mogappair)',
         latitude: parseFloat(targetLatitude) || 13.0886,
@@ -229,7 +334,7 @@ router.post('/check-out', uploadMiddleware.single('photo'), async (req: Request,
       });
     }
 
-    const { shiftId, endKm, endPhotoUrl, imageBase64, duration } = req.body;
+    const { shiftId, endKm, endPhotoUrl, imageBase64, endOdometerPhotoBase64, duration } = req.body;
 
     let shift: any = null;
     if (shiftId) {
@@ -286,11 +391,78 @@ router.post('/check-out', uploadMiddleware.single('photo'), async (req: Request,
       endPhotoSizeKb = compressed.sizeKb;
     }
 
-    const start = shift.startKm || 0;
-    const end = parseFloat(endKm) || start + 32.5;
-    const traveled = +(end - start).toFixed(1);
+    const start = Number(shift.startKm || 0);
+    const parsedEnd = parseFloat(endKm);
+    if (isNaN(parsedEnd) || parsedEnd < start) {
+      return res.status(400).json({
+        success: false,
+        message: `❌ Check-Out Blocked: Valid Ending Odometer KM (>= ${start} KM) is required.`,
+      });
+    }
+
+    if (endOdometerPhotoBase64) {
+      const cleanOdoB64 = String(endOdometerPhotoBase64).replace(/^data:image\/\w+;base64,/, '');
+      const odoBuffer = Buffer.from(cleanOdoB64, 'base64');
+      const odoCheck = await detectOdometerPhoto(odoBuffer);
+      if (!odoCheck.isOdometer) {
+        return res.status(400).json({
+          success: false,
+          isOdometer: false,
+          message: odoCheck.message,
+        });
+      }
+    }
+
+    const end = parsedEnd;
+    const traveled = Math.max(0, +(end - start).toFixed(1));
     const rate = shift.vehicle === 'CAR' ? 6.0 : 4.0;
     const allowance = +(traveled * rate).toFixed(2);
+
+    // Compute working hours from First School Check-In to Last School Check-Out (today)
+    let computedWorkingHours = duration || '00:00:00';
+    try {
+      const nowD = new Date();
+      const todayIso = `${nowD.getFullYear()}-${String(nowD.getMonth() + 1).padStart(2, '0')}-${String(nowD.getDate()).padStart(2, '0')}`;
+      const todayVisits = await SchoolVisitLogModel.find({
+        employeeCode: shift.employeeCode,
+        visitDate: todayIso,
+      }).sort({ createdAt: 1 });
+
+      const parseTimeToMs = (timeStr?: string, fallbackDate?: Date): number | null => {
+        if (timeStr) {
+          const m = String(timeStr).trim().match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(am|pm)?$/i);
+          if (m) {
+            let h = parseInt(m[1], 10);
+            const min = parseInt(m[2], 10);
+            const sec = parseInt(m[3] || '0', 10);
+            const ampm = (m[4] || '').toLowerCase();
+            if (ampm === 'pm' && h < 12) h += 12;
+            if (ampm === 'am' && h === 12) h = 0;
+            const d = new Date(nowD.getFullYear(), nowD.getMonth(), nowD.getDate(), h, min, sec);
+            return d.getTime();
+          }
+        }
+        return fallbackDate ? new Date(fallbackDate).getTime() : null;
+      };
+
+      const checkInTimes = todayVisits
+        .map((v: any) => parseTimeToMs(v.schoolCheckInTime, v.createdAt))
+        .filter((t): t is number => t !== null && !isNaN(t));
+      const checkOutTimes = todayVisits
+        .filter((v: any) => v.visitStage === 'COMPLETED' || v.schoolCheckOutTime)
+        .map((v: any) => parseTimeToMs(v.schoolCheckOutTime, v.updatedAt))
+        .filter((t): t is number => t !== null && !isNaN(t));
+
+      if (checkInTimes.length > 0 && checkOutTimes.length > 0) {
+        const firstIn = Math.min(...checkInTimes);
+        const lastOut = Math.max(...checkOutTimes);
+        const diffSec = Math.max(0, Math.floor((lastOut - firstIn) / 1000));
+        const hh = String(Math.floor(diffSec / 3600)).padStart(2, '0');
+        const mm = String(Math.floor((diffSec % 3600) / 60)).padStart(2, '0');
+        const ss = String(diffSec % 60).padStart(2, '0');
+        computedWorkingHours = `${hh}:${mm}:${ss}`;
+      }
+    } catch (_) {}
 
     shift.endKm = end;
     shift.endPhotoUrl = finalEndPhotoUrl || 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=500&auto=format&fit=crop&q=80';
@@ -303,7 +475,7 @@ router.post('/check-out', uploadMiddleware.single('photo'), async (req: Request,
     shift.traveledKm = traveled;
     shift.gpsDistanceKm = traveled;
     shift.allowance = allowance;
-    shift.dutyTimer = duration || '08:15:00';
+    shift.dutyTimer = computedWorkingHours;
     shift.status = 'APPROVED';
 
     await shift.save();
@@ -695,13 +867,6 @@ router.put('/weekly-plans/:id/rework', async (req: Request, res: Response) => {
     const plan = await WeeklyPlanModel.findById(id);
     if (!plan) {
       return res.status(404).json({ success: false, message: 'Weekly plan not found.' });
-    }
-
-    if (plan.status === 'APPROVED') {
-      return res.status(400).json({
-        success: false,
-        message: 'Approved plans are already active and cannot be reworked.',
-      });
     }
 
     if (Array.isArray(plannedDays)) {

@@ -804,6 +804,14 @@ export default function DashboardPage() {
               ? `Within 200m (${s.allocatedLocation?.distanceMeters || 120}m - Velammal Mogappair)`
               : `Outside 200m (${s.allocatedLocation?.distanceMeters || 13676}m - Flagged)`,
             deviceUuid: s.deviceUuid || 'SECURE-HWID-8821-X99',
+            lat: typeof (s.liveLocation?.latitude ?? s.checkInLocation?.latitude) === 'number'
+              ? (s.liveLocation?.latitude ?? s.checkInLocation?.latitude)
+              : null,
+            lng: typeof (s.liveLocation?.longitude ?? s.checkInLocation?.longitude) === 'number'
+              ? (s.liveLocation?.longitude ?? s.checkInLocation?.longitude)
+              : null,
+            speed: s.liveLocation?.speed || 'On Field',
+            lastPingAt: s.liveLocation?.updatedAt || s.checkInTime || null,
           };
         });
 
@@ -1577,13 +1585,14 @@ export default function DashboardPage() {
         {/* ========================================================================= */}
         {activeTab === 'RADAR' && (() => {
           const activeLiveReps = shifts
-            .filter((s: any) => s.status === 'ACTIVE')
+            .filter((s: any) => s.status === 'ACTIVE' && typeof s.lat === 'number' && typeof s.lng === 'number')
             .map((s: any, idx: number) => ({
               id: s.id || `live-${idx}`,
               name: `${s.rep} (${s.code})`,
-              lat: s.lat || 13.0827,
-              lng: s.lng || 80.2707,
-              speed: 'On Field',
+              lat: s.lat,
+              lng: s.lng,
+              speed: s.speed || 'On Field',
+              lastPingAt: s.lastPingAt,
               vehicle: s.vehicle || 'Bike',
               isAlert: false,
             }));
@@ -5035,13 +5044,25 @@ export default function DashboardPage() {
                     </div>
                   )}
                   {currentUser.role !== 'SUPER_ADMIN' && (
-                    <button
-                      onClick={() => handleSaveGoal(monthlyPlannedSchools, 'PENDING_SUPER_ADMIN_APPROVAL')}
-                      disabled={isSavingGoal}
-                      className="bg-[#063B36] hover:bg-[#00796B] text-white text-xs font-bold px-3 py-1.5 rounded-lg"
-                    >
-                      🚀 Submit Monthly Plan to Super Admin
-                    </button>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const el = document.getElementById('monthly-goal-editor');
+                          if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                        }}
+                        className="bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold px-3 py-1.5 rounded-lg"
+                      >
+                        ✏️ Edit Monthly Plan
+                      </button>
+                      <button
+                        onClick={() => handleSaveGoal(monthlyPlannedSchools, 'PENDING_SUPER_ADMIN_APPROVAL')}
+                        disabled={isSavingGoal}
+                        className="bg-[#063B36] hover:bg-[#00796B] text-white text-xs font-bold px-3 py-1.5 rounded-lg"
+                      >
+                        🚀 Send Approval
+                      </button>
+                    </div>
                   )}
                 </div>
               </div>
@@ -5130,7 +5151,7 @@ export default function DashboardPage() {
               )}
 
               {canEditGoal && (
-                <div className="bg-white rounded-xl border border-teal-100 p-6 shadow-sm space-y-4">
+                <div id="monthly-goal-editor" className="bg-white rounded-xl border border-teal-100 p-6 shadow-sm space-y-4">
                   <h3 className="text-sm font-extrabold text-[#063B36] uppercase tracking-wider">
                     Create / Update Monthly Goal ({activeGoal.repName} • {activeGoal.employeeCode})
                   </h3>
@@ -5210,14 +5231,23 @@ export default function DashboardPage() {
                       className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
                     />
                   </div>
-                  <div className="flex justify-end">
+                  <div className="flex flex-wrap justify-end gap-2">
                     <button
                       onClick={() => handleSaveGoal()}
                       disabled={isSavingGoal}
                       className="bg-[#009788] hover:bg-[#00796B] text-white font-bold px-5 py-2.5 rounded-lg text-sm transition shadow-sm disabled:opacity-50"
                     >
-                      {isSavingGoal ? 'Saving...' : '💾 Save Monthly Goal'}
+                      {isSavingGoal ? 'Saving...' : '💾 Save Draft'}
                     </button>
+                    {currentUser.role !== 'SUPER_ADMIN' && (
+                      <button
+                        onClick={() => handleSaveGoal(monthlyPlannedSchools, 'PENDING_SUPER_ADMIN_APPROVAL')}
+                        disabled={isSavingGoal}
+                        className="bg-[#F26500] hover:bg-orange-600 text-white font-bold px-5 py-2.5 rounded-lg text-sm transition shadow-sm disabled:opacity-50"
+                      >
+                        {isSavingGoal ? 'Sending...' : '🚀 Save & Send Approval'}
+                      </button>
+                    )}
                   </div>
                 </div>
               )}
@@ -5468,7 +5498,7 @@ export default function DashboardPage() {
                   disabled={isSubmittingWebPlan}
                   className="bg-[#F26500] hover:bg-orange-600 text-white font-bold px-5 py-2.5 rounded-lg text-xs transition shadow-sm"
                 >
-                  {isSubmittingWebPlan ? 'Submitting...' : webPlanReworkId ? '🔄 Resubmit Reworked Plan' : '🚀 Submit Weekly Plan'}
+                  {isSubmittingWebPlan ? 'Sending...' : webPlanReworkId ? '🚀 Save & Send Approval' : '🚀 Send Approval'}
                 </button>
               </div>
             </div>
@@ -5677,18 +5707,46 @@ export default function DashboardPage() {
                       {p.adminComment && <p className="text-[11px] text-rose-700">Super Admin Note: {p.adminComment}</p>}
                       {p.managerComment && <p className="text-[11px] text-amber-800">Manager Note: {p.managerComment}</p>}
                     </div>
-                    {p.status.includes('REJECTED') && (
+                    <div className="flex items-center gap-2">
                       <button
                         onClick={() => {
                           setWebPlanReworkId(p._id);
                           setWebPlanWeekLabel(p.weekLabel);
                           if (Array.isArray(p.plannedDays) && p.plannedDays.length > 0) setWebPlanDays(p.plannedDays);
+                          window.scrollTo({ top: 0, behavior: 'smooth' });
                         }}
-                        className="bg-rose-600 text-white text-xs font-bold px-3 py-1.5 rounded-lg"
+                        className="bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold px-3 py-1.5 rounded-lg"
                       >
-                        ✏️ Load for Rework
+                        ✏️ Edit Plan
                       </button>
-                    )}
+                      <button
+                        onClick={async () => {
+                          try {
+                            const res = await fetch(`${API_BASE}/v1/mongo/weekly-plans/${p._id}/rework`, {
+                              method: 'PUT',
+                              headers: { 'Content-Type': 'application/json' },
+                              body: JSON.stringify({
+                                weekLabel: p.weekLabel,
+                                plannedDays: p.plannedDays,
+                                reworkNote: 'Sent for approval from Weekly Plan',
+                              }),
+                            });
+                            const j = await res.json();
+                            if (res.ok) {
+                              alert('✅ Weekly Plan sent for approval!');
+                              fetchWeeklyPlans();
+                            } else {
+                              alert(j.message || 'Failed to send approval.');
+                            }
+                          } catch (err) {
+                            alert('Error sending approval: ' + (err as Error).message);
+                          }
+                        }}
+                        className="bg-[#063B36] hover:bg-[#00796B] text-white text-xs font-bold px-3 py-1.5 rounded-lg"
+                      >
+                        🚀 Send Approval
+                      </button>
+                    </div>
                   </div>
                 ))}
             </div>

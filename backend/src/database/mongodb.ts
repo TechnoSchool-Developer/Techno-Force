@@ -62,6 +62,12 @@ export interface IShift {
     distanceFromBaseMeters?: number;
     isWithin1Km?: boolean;
   };
+  liveLocation?: {
+    latitude: number;
+    longitude: number;
+    speed?: string;
+    updatedAt?: Date;
+  };
   allocatedLocation?: {
     name: string;
     latitude: number;
@@ -105,6 +111,12 @@ const ShiftSchema = new mongoose.Schema<IShift>(
       address: { type: String },
       distanceFromBaseMeters: { type: Number },
       isWithin1Km: { type: Boolean, default: true },
+    },
+    liveLocation: {
+      latitude: { type: Number },
+      longitude: { type: Number },
+      speed: { type: String },
+      updatedAt: { type: Date },
     },
     allocatedLocation: {
       name: { type: String, default: 'Velammal Matriculation Higher Sec School (Mogappair)' },

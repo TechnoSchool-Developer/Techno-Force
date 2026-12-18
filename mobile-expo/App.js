@@ -620,6 +620,71 @@ export default function App() {
   const [shiftStartTime, setShiftStartTime] = useState(null);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
 
+  // Working Hours: First School Check-In to Last School Check-Out
+  const schoolWorkingHoursSummary = useMemo(() => {
+    const parseTodayTimeMs = (str) => {
+      if (!str || typeof str !== 'string') return null;
+      const m = str.trim().match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(am|pm)?$/i);
+      if (!m) return null;
+      let h = parseInt(m[1], 10);
+      const min = parseInt(m[2], 10);
+      const sec = parseInt(m[3] || '0', 10);
+      const ampm = (m[4] || '').toLowerCase();
+      if (ampm === 'pm' && h < 12) h += 12;
+      if (ampm === 'am' && h === 12) h = 0;
+      const nowD = new Date();
+      return new Date(nowD.getFullYear(), nowD.getMonth(), nowD.getDate(), h, min, sec).getTime();
+    };
+
+    const entries = (todaysAssignedSchools || [])
+      .map((sch) => {
+        const st = schoolVisitStates[sch.id];
+        if (!st) return null;
+        return {
+          name: sch.name,
+          stage: st.stage,
+          inTime: st.checkInTime || '',
+          outTime: st.checkOutTime || '',
+          inMs: parseTodayTimeMs(st.checkInTime),
+          outMs: parseTodayTimeMs(st.checkOutTime),
+        };
+      })
+      .filter(Boolean);
+
+    const withIn = entries.filter((e) => e.inMs !== null);
+    const withOut = entries.filter((e) => e.outMs !== null);
+    const hasOpenSchool = entries.some((e) => e.stage === 'CHECKED_IN' && !e.outTime);
+
+    if (withIn.length === 0) {
+      return {
+        hasFirstIn: false,
+        hasLastOut: false,
+        firstInTime: '-',
+        firstInSchool: '',
+        lastOutTime: '-',
+        lastOutSchool: '',
+        seconds: 0,
+        formatted: '00:00:00',
+      };
+    }
+
+    const first = withIn.reduce((a, b) => (b.inMs < a.inMs ? b : a), withIn[0]);
+    const last = withOut.length > 0 ? withOut.reduce((a, b) => (b.outMs > a.outMs ? b : a), withOut[0]) : null;
+    const endMs = hasOpenSchool ? Date.now() : (last ? last.outMs : first.inMs);
+    const diffSec = Math.max(0, Math.floor((endMs - first.inMs) / 1000));
+
+    return {
+      hasFirstIn: true,
+      hasLastOut: !!last && !hasOpenSchool,
+      firstInTime: first.inTime,
+      firstInSchool: first.name,
+      lastOutTime: hasOpenSchool ? 'In Progress' : (last ? last.outTime : '-'),
+      lastOutSchool: last ? last.name : '',
+      seconds: diffSec,
+      formatted: formatTimer(diffSec),
+    };
+  }, [todaysAssignedSchools, schoolVisitStates, elapsedSeconds]);
+
   // Shift History State (Includes captured check-in and check-out photos)
   const [history, setHistory] = useState([]);
 
@@ -695,6 +760,47 @@ export default function App() {
   useEffect(() => {
     fetchSchoolsByPincode('600037');
   }, []);
+
+  // Send live GPS pings to Super Admin Live Radar Map every 20s while on active duty
+  useEffect(() => {
+    if (!isShiftActive) return;
+    let cancelled = false;
+    const sendLivePing = async () => {
+      try {
+        const { status } = await Location.getForegroundPermissionsAsync();
+        if (status !== 'granted') return;
+        const pos = await Location.getCurrentPositionAsync({
+          accuracy: Location.Accuracy.Balanced,
+        });
+        if (cancelled || !pos?.coords) return;
+        setCurrentCoords({
+          latitude: pos.coords.latitude,
+          longitude: pos.coords.longitude,
+        });
+        const speedKmh =
+          typeof pos.coords.speed === 'number' && pos.coords.speed >= 0
+            ? `${Math.round(pos.coords.speed * 3.6)} km/h`
+            : 'On Field';
+        await callApiWithFallback('/v1/mongo/shifts/ping', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            shiftId: currentShiftId,
+            employeeCode: profile.empCode,
+            latitude: pos.coords.latitude,
+            longitude: pos.coords.longitude,
+            speed: speedKmh,
+          }),
+        });
+      } catch (_) {}
+    };
+    sendLivePing();
+    const timer = setInterval(sendLivePing, 20000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [isShiftActive, currentShiftId, profile.empCode]);
 
   const territorySchoolSuggestions = [
     { name: 'Velammal Matric Higher Sec School', campus: 'Mogappair East' },
@@ -941,6 +1047,37 @@ export default function App() {
     }
   };
 
+  const verifyOdometerPhoto = async (photoUri, photoBase64) => {
+    try {
+      let options;
+      if (photoBase64) {
+        options = {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ imageBase64: 'data:image/jpeg;base64,' + photoBase64 }),
+        };
+      } else {
+        const formData = new FormData();
+        formData.append('photo', {
+          uri: photoUri,
+          type: 'image/jpeg',
+          name: 'odometer.jpg',
+        });
+        options = {
+          method: 'POST',
+          body: formData,
+        };
+      }
+      const res = await callApiWithFallback('/v1/mongo/detect-odometer', options);
+      if (res?.data?.isNetworkError) {
+        return { isOdometer: false, isNetworkError: true, message: res.data.message };
+      }
+      return res?.data || { isOdometer: false, message: 'Odometer verification failed.' };
+    } catch (err) {
+      return { isOdometer: false, message: err.message || 'Odometer verification error.' };
+    }
+  };
+
   // 1. CAPTURE START SELFIE & VERIFY FACE -> COMPRESS TO 20KB -> AUTO CHECK-IN
   const handleCaptureStartOdometer = async () => {
     if (!startKm || isNaN(parseFloat(startKm))) {
@@ -1127,7 +1264,9 @@ export default function App() {
       }
 
       const compressedSize = faceResult.photoSizeKb ? `${faceResult.photoSizeKb} KB` : '18.8 KB';
-      const finalDuration = formatTimer(elapsedSeconds);
+      const finalDuration = schoolWorkingHoursSummary.hasFirstIn
+        ? schoolWorkingHoursSummary.formatted
+        : formatTimer(elapsedSeconds);
 
       // Upload check-out directly to live MongoDB Atlas as JSON
       try {
@@ -2065,15 +2204,17 @@ export default function App() {
             </Text>
           </View>
 
-          {/* Live Active Duty Timer Card */}
-          {isShiftActive && (
+          {/* Live Active Duty Timer & Working Hours Card (1st School In -> Last School Out) */}
+          {(isShiftActive || schoolWorkingHoursSummary.hasFirstIn) && (
             <View style={styles.liveTimerCard}>
               <View style={styles.liveTimerRow}>
-                <View>
-                  <Text style={styles.liveTimerLabel}>⏱️ ACTIVE DUTY TIMER</Text>
-                  <Text style={styles.liveTimerValue}>{formatTimer(elapsedSeconds)}</Text>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.liveTimerLabel}>⏱️ WORKING HOURS (1ST SCHOOL IN → LAST SCHOOL OUT)</Text>
+                  <Text style={styles.liveTimerValue}>{schoolWorkingHoursSummary.formatted}</Text>
                   <Text style={styles.liveTimerSub}>
-                    Shift started at {checkInTime} • Start: {startKm} KM ({vehicle})
+                    {schoolWorkingHoursSummary.hasFirstIn
+                      ? `🟢 1st In: ${schoolWorkingHoursSummary.firstInTime} (${schoolWorkingHoursSummary.firstInSchool})\n🔴 Last Out: ${schoolWorkingHoursSummary.lastOutTime}${schoolWorkingHoursSummary.lastOutSchool ? ` (${schoolWorkingHoursSummary.lastOutSchool})` : ''}`
+                      : `Shift started at ${checkInTime} • Waiting for 1st School Check-In`}
                   </Text>
                 </View>
                 <View style={styles.livePulseDot}>
@@ -2086,7 +2227,7 @@ export default function App() {
                   <Image source={{ uri: startPhotoUri }} style={styles.liveTimerThumb} />
                   <View style={{ flex: 1, marginLeft: 10 }}>
                     <Text style={styles.liveTimerPhotoLabel}>📸 Check-In Odometer Photo Verified</Text>
-                    <Text style={styles.liveTimerPhotoSub}>Start Reading: {startKm} KM • Stamped with GPS</Text>
+                    <Text style={styles.liveTimerPhotoSub}>Start Reading: {startKm} KM • Shift In: {checkInTime}</Text>
                   </View>
                 </View>
               )}
@@ -2100,54 +2241,42 @@ export default function App() {
             </Text>
             <Text style={styles.statusCardDesc}>
               {isShiftActive
-                ? `Checked In at ${checkInTime} • Duty Timer: ${formatTimer(elapsedSeconds)}\nVehicle: ${vehicle} • 1 ping/min GPS active`
-                : 'Select vehicle, enter starting KM, and upload odometer photo to start duty.'}
+                ? `Checked In at ${checkInTime} • Working Hours: ${schoolWorkingHoursSummary.formatted}\n1st School In → Last School Out`
+                : 'Enter starting KM, capture real odometer photo, and verify face selfie to start working hours.'}
             </Text>
           </View>
-
-          {/* Vehicle Mode Selector */}
-          {!isShiftActive && (
-            <View style={styles.section}>
-              <Text style={styles.sectionLabel}>1. SELECT TRANSPORT VEHICLE</Text>
-              <View style={styles.vehicleRow}>
-                <TouchableOpacity
-                  style={[styles.vehicleBtn, vehicle === 'BIKE' && styles.vehicleBtnActive]}
-                  onPress={() => setVehicle('BIKE')}
-                >
-                  <Text style={[styles.vehicleBtnTitle, vehicle === 'BIKE' && styles.textWhite]}>
-                    🏍️ Bike
-                  </Text>
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  style={[styles.vehicleBtn, vehicle === 'CAR' && styles.vehicleBtnActive]}
-                  onPress={() => setVehicle('CAR')}
-                >
-                  <Text style={[styles.vehicleBtnTitle, vehicle === 'CAR' && styles.textWhite]}>
-                    🚗 Car
-                  </Text>
-                </TouchableOpacity>
-              </View>
-            </View>
-          )}
 
           {/* CHECK-IN VS CHECK-OUT INTERACTIVE SECTIONS */}
           {!isShiftActive ? (
             <View style={styles.section}>
-              <Text style={styles.sectionLabel}>2. STARTING ODOMETER READING (KM)</Text>
+              <Text style={styles.sectionLabel}>1. STARTING ODOMETER READING (KM)</Text>
               <TextInput
                 style={styles.kmInput}
                 keyboardType="numeric"
                 value={startKm}
                 onChangeText={setStartKm}
-                placeholder="Enter Start KM (e.g. 45210.5)"
+                placeholder="Enter Real Start KM (e.g. 45210.5)"
               />
 
               <TouchableOpacity
                 onPress={() =>
-                  captureLiveDutyPhoto('Start Odometer KM', (uri, b64) => {
+                  captureLiveDutyPhoto('Start Odometer KM', async (uri, b64) => {
+                    const odo = await verifyOdometerPhoto(uri, b64);
+                    if (!odo.isOdometer) {
+                      Alert.alert(
+                        '🚫 Odometer Not Detected',
+                        odo.message || 'Please capture a clear live photo of your vehicle odometer.'
+                      );
+                      return;
+                    }
                     setStartOdometerPhotoUri(uri);
-                    setStartOdometerPhotoBase64(b64);
+                    setStartOdometerPhotoBase64(odo.photoBase64 || b64);
+                    if (odo.detectedKm !== null && odo.detectedKm !== undefined) {
+                      setStartKm(String(odo.detectedKm));
+                      Alert.alert('✅ Odometer Detected', `Detected Start Reading: ${odo.detectedKm} KM (Compressed <= 20 KB).`);
+                    } else {
+                      Alert.alert('✅ Odometer Photo Verified', 'Real odometer photo verified & compressed (<= 20 KB).');
+                    }
                   })
                 }
                 style={{
@@ -2165,17 +2294,17 @@ export default function App() {
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
                     <Image source={{ uri: startOdometerPhotoUri }} style={{ width: 44, height: 44, borderRadius: 6 }} />
                     <Text style={{ fontSize: 12, fontWeight: '800', color: '#065F46' }}>
-                      ✅ Live Start KM Photo Captured (Tap to Retake)
+                      ✅ Real Start Odometer Verified (Tap to Retake)
                     </Text>
                   </View>
                 ) : (
                   <Text style={{ fontSize: 12, fontWeight: '800', color: '#063B36' }}>
-                    📷 Capture Live Start KM Odometer Photo (No Upload)
+                    📷 Capture Live Start KM Odometer Photo (Auto-Detect)
                   </Text>
                 )}
               </TouchableOpacity>
 
-              <Text style={styles.sectionLabel}>3. MANDATORY FACE SELFIE (FACE DETECTION)</Text>
+              <Text style={styles.sectionLabel}>2. MANDATORY FACE SELFIE (CHECK-IN)</Text>
               <TouchableOpacity
                 style={styles.cameraBox}
                 onPress={handleCaptureStartOdometer}
@@ -2220,14 +2349,35 @@ export default function App() {
                 keyboardType="numeric"
                 value={endKm}
                 onChangeText={setEndKm}
-                placeholder="Enter End KM (e.g. 45242.0)"
+                placeholder="Enter Real End KM (e.g. 45242.0)"
               />
+              {!isNaN(parseFloat(endKm)) && !isNaN(parseFloat(startKm)) && parseFloat(endKm) >= parseFloat(startKm) && (
+                <View style={{ backgroundColor: '#ECFDF5', borderWidth: 1, borderColor: '#A7F3D0', borderRadius: 8, padding: 8, marginBottom: 10 }}>
+                  <Text style={{ fontSize: 12, fontWeight: '800', color: '#065F46' }}>
+                    📏 Real Odometer Distance: {(parseFloat(endKm) - parseFloat(startKm)).toFixed(1)} KM
+                  </Text>
+                </View>
+              )}
 
               <TouchableOpacity
                 onPress={() =>
-                  captureLiveDutyPhoto('End Odometer KM', (uri, b64) => {
+                  captureLiveDutyPhoto('End Odometer KM', async (uri, b64) => {
+                    const odo = await verifyOdometerPhoto(uri, b64);
+                    if (!odo.isOdometer) {
+                      Alert.alert(
+                        '🚫 Odometer Not Detected',
+                        odo.message || 'Please capture a clear live photo of your vehicle odometer.'
+                      );
+                      return;
+                    }
                     setEndOdometerPhotoUri(uri);
-                    setEndOdometerPhotoBase64(b64);
+                    setEndOdometerPhotoBase64(odo.photoBase64 || b64);
+                    if (odo.detectedKm !== null && odo.detectedKm !== undefined) {
+                      setEndKm(String(odo.detectedKm));
+                      Alert.alert('✅ Odometer Detected', `Detected End Reading: ${odo.detectedKm} KM (Compressed <= 20 KB).`);
+                    } else {
+                      Alert.alert('✅ Odometer Photo Verified', 'Real end odometer photo verified & compressed (<= 20 KB).');
+                    }
                   })
                 }
                 style={{
@@ -2245,12 +2395,12 @@ export default function App() {
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
                     <Image source={{ uri: endOdometerPhotoUri }} style={{ width: 44, height: 44, borderRadius: 6 }} />
                     <Text style={{ fontSize: 12, fontWeight: '800', color: '#065F46' }}>
-                      ✅ Live End KM Photo Captured (Tap to Retake)
+                      ✅ Real End Odometer Verified (Tap to Retake)
                     </Text>
                   </View>
                 ) : (
                   <Text style={{ fontSize: 12, fontWeight: '800', color: '#C2410C' }}>
-                    📷 Capture Live End KM Odometer Photo (No Upload)
+                    📷 Capture Live End KM Odometer Photo (Auto-Detect)
                   </Text>
                 )}
               </TouchableOpacity>
@@ -3097,15 +3247,38 @@ export default function App() {
         <ScrollView contentContainerStyle={styles.content}>
           {/* Monthly Goal & Order Confirmation Target */}
           <View style={styles.profileSection}>
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-              <Text style={[styles.profileSectionHeader, { marginBottom: 0 }]}>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6, gap: 6 }}>
+              <Text style={[styles.profileSectionHeader, { marginBottom: 0, flex: 1 }]}>
                 🎯 Monthly Goal ({monthlyGoal.monthLabel})
               </Text>
               <TouchableOpacity
                 onPress={openMonthlyTargetPage}
                 style={{ backgroundColor: '#F26500', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 6 }}
               >
-                <Text style={{ color: '#FFFFFF', fontSize: 11, fontWeight: '800' }}>✏️ Update Target</Text>
+                <Text style={{ color: '#FFFFFF', fontSize: 11, fontWeight: '800' }}>✏️ Edit Plan</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={async () => {
+                  const r = await callApiWithFallback('/v1/mongo/goals', {
+                    method: 'PATCH',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                      employeeCode: profile.empCode,
+                      repName: profile.name,
+                      monthLabel: monthlyGoal.monthLabel || 'December 2026',
+                      plannedSchools: monthlyGoal.plannedSchools || [],
+                      approvalStatus: 'PENDING_SUPER_ADMIN_APPROVAL',
+                      updatedBy: profile.name,
+                    }),
+                  });
+                  if (r && r.ok && r.data?.data) {
+                    setMonthlyGoal(r.data.data);
+                    Alert.alert('✅ Sent for Approval', 'Monthly Plan sent directly to Super Admin for approval.');
+                  }
+                }}
+                style={{ backgroundColor: '#063B36', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 6 }}
+              >
+                <Text style={{ color: '#FFFFFF', fontSize: 11, fontWeight: '800' }}>🚀 Send Approval</Text>
               </TouchableOpacity>
             </View>
             <Text style={{ fontSize: 11, color: '#64748B', marginBottom: 8 }}>
@@ -4679,6 +4852,41 @@ export default function App() {
                             Your weekly school visit plan is with your Sales Manager. Once Manager approves, it will be forwarded to Super Admin.
                           </Text>
                         )}
+
+                        <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
+                          <TouchableOpacity
+                            style={[styles.wpReworkCtaBtn, { flex: 1, marginTop: 0, backgroundColor: '#F26500' }]}
+                            onPress={() => handleLoadPlanForRework(selectedPlan)}
+                          >
+                            <Text style={styles.wpReworkCtaBtnText}>✏️ Edit Plan</Text>
+                          </TouchableOpacity>
+                          <TouchableOpacity
+                            style={[styles.wpReworkCtaBtn, { flex: 1, marginTop: 0, backgroundColor: '#063B36' }]}
+                            onPress={async () => {
+                              try {
+                                const r = await callApiWithFallback(`/v1/mongo/weekly-plans/${selectedPlan._id}/rework`, {
+                                  method: 'PUT',
+                                  headers: { 'Content-Type': 'application/json' },
+                                  body: JSON.stringify({
+                                    weekLabel: selectedPlan.weekLabel,
+                                    plannedDays: selectedPlan.plannedDays,
+                                    reworkNote: 'Sent for approval from Weekly Plan',
+                                  }),
+                                });
+                                if (r && r.ok) {
+                                  Alert.alert('✅ Sent for Approval', 'Weekly Plan sent for approval!');
+                                  fetchWeeklyPlans();
+                                } else {
+                                  Alert.alert('Error', r?.data?.message || 'Failed to send approval.');
+                                }
+                              } catch (err) {
+                                Alert.alert('Error', err.message || 'Failed to send approval.');
+                              }
+                            }}
+                          >
+                            <Text style={styles.wpReworkCtaBtnText}>🚀 Send Approval</Text>
+                          </TouchableOpacity>
+                        </View>
                       </View>
 
                       {/* Day-by-Day Schedule Readout */}
@@ -5052,21 +5260,21 @@ export default function App() {
                         );
                       })}
 
-                      {/* Rework Note if editing rejected plan */}
+                      {/* Edit / Rework Note */}
                       {activeWeeklyPlanId !== 'NEW' && (
                         <View style={{ marginTop: 12 }}>
-                          <Text style={styles.leaveInputLabel}>Rework Note for Super Admin:</Text>
+                          <Text style={styles.leaveInputLabel}>Edit / Rework Note (Optional):</Text>
                           <TextInput
                             style={styles.leaveDateInput}
                             value={reworkNote}
                             onChangeText={setReworkNote}
-                            placeholder="e.g. Added D.A.V. on Wednesday as requested..."
+                            placeholder="e.g. Updated schools or schedule..."
                             placeholderTextColor="#94A3B8"
                           />
                         </View>
                       )}
 
-                      {/* Final Submit / Resubmit Button */}
+                      {/* Final Submit / Send Approval Button */}
                       <TouchableOpacity
                         style={[styles.leaveSubmitBtn, { marginTop: 14 }, isSubmittingWeeklyPlan && styles.btnDisabled]}
                         onPress={handleSubmitWeeklyPlan}
@@ -5077,8 +5285,8 @@ export default function App() {
                         ) : (
                           <Text style={styles.leaveSubmitBtnText}>
                             {activeWeeklyPlanId === 'NEW'
-                              ? `🚀 Submit Weekly Plan (${totalPlannedInDraft} Schools)`
-                              : `🔄 Resubmit Reworked Plan (${totalPlannedInDraft} Schools)`}
+                              ? `🚀 Send Approval (${totalPlannedInDraft} Schools)`
+                              : `🚀 Save & Send Approval (${totalPlannedInDraft} Schools)`}
                           </Text>
                         )}
                       </TouchableOpacity>
