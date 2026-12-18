@@ -9,6 +9,7 @@ import {
   SchoolModel,
   SchoolVisitLogModel,
   MonthlyGoalModel,
+  ExpenseClaimModel,
 } from '../database/mongodb';
 import { detectHumanFace } from '../services/face-detection.service';
 import { compressImageTo50Kb, uploadMiddleware } from '../services/storage.service';
@@ -2185,6 +2186,82 @@ router.patch('/users/:employeeCode/vehicles', async (req: Request, res: Response
     await user.save();
     const { password: _, ...safeUser } = user.toObject();
     return res.json({ success: true, message: 'Vehicle numbers saved to profile.', data: safeUser });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+/**
+ * GET /v1/mongo/expenses
+ * Lists all travel/food expense claims (Super Admin & Employee)
+ */
+router.get('/expenses', async (req: Request, res: Response) => {
+  try {
+    const { employeeCode } = req.query;
+    const filter: any = {};
+    if (employeeCode) filter.employeeCode = String(employeeCode);
+    const list = await ExpenseClaimModel.find(filter).sort({ createdAt: -1 }).lean();
+    return res.json({ success: true, count: list.length, data: list });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+/**
+ * POST /v1/mongo/expenses
+ * Submits a Local/Outstation travel expense claim with live bill photo (<= 20 KB)
+ */
+router.post('/expenses', async (req: Request, res: Response) => {
+  try {
+    const { repName, employeeCode, category, amount, teaCount, snackCount, details, date, receiptBase64 } = req.body;
+    if (!repName || !employeeCode || amount === undefined) {
+      return res.status(400).json({ success: false, message: 'repName, employeeCode, and amount are required.' });
+    }
+    let compressedReceipt = receiptBase64 || '';
+    if (compressedReceipt) {
+      try {
+        const rawB64 = String(compressedReceipt).replace(/^data:image\/\w+;base64,/, '');
+        const c = await compressImageTo50Kb(Buffer.from(rawB64, 'base64'), 'receipts', `bill_${employeeCode}`);
+        compressedReceipt = c.base64Data;
+      } catch (_) {}
+    }
+    const claim = await ExpenseClaimModel.create({
+      repName,
+      employeeCode,
+      category: category || 'LOCAL',
+      amount: Number(amount) || 0,
+      teaCount: Number(teaCount) || 0,
+      snackCount: Number(snackCount) || 0,
+      details: details || `${category || 'LOCAL'} travel expense`,
+      date: date || new Date().toISOString().split('T')[0],
+      status: 'PENDING',
+      receiptBase64: compressedReceipt,
+    });
+    return res.status(201).json({ success: true, message: 'Expense claim saved to MongoDB.', data: claim });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+/**
+ * PATCH /v1/mongo/expenses/:id/review
+ * Super Admin / Manager approves or rejects a travel expense claim
+ */
+router.patch('/expenses/:id/review', async (req: Request, res: Response) => {
+  try {
+    const { status, reviewedBy, adminComment } = req.body;
+    if (!['APPROVED', 'REJECTED'].includes(status)) {
+      return res.status(400).json({ success: false, message: 'status must be APPROVED or REJECTED.' });
+    }
+    const claim = await ExpenseClaimModel.findByIdAndUpdate(
+      req.params.id,
+      { status, reviewedBy: reviewedBy || 'Super Admin', adminComment: adminComment || '' },
+      { new: true }
+    );
+    if (!claim) {
+      return res.status(404).json({ success: false, message: 'Expense claim not found.' });
+    }
+    return res.json({ success: true, message: `Expense ${status.toLowerCase()}.`, data: claim });
   } catch (error: any) {
     return res.status(500).json({ success: false, message: error.message });
   }

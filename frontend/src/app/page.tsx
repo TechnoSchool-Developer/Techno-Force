@@ -701,6 +701,7 @@ export default function DashboardPage() {
 
   // Photo Audit Modal State for Super Admin
   const [auditModalShift, setAuditModalShift] = useState<any | null>(null);
+  const [selectedPhotoModal, setSelectedPhotoModal] = useState<any | null>(null);
 
   // Super Admin Attendance Calendar & Status Filter State (Defaults to Today)
   const getLocalTodayIso = () => {
@@ -813,9 +814,49 @@ export default function DashboardPage() {
     }
   };
 
+  const fetchMongoExpenses = async () => {
+    try {
+      const res = await fetch(`${API_BASE}/v1/mongo/expenses`);
+      const json = await res.json();
+      if (json.success && Array.isArray(json.data)) {
+        setExpenses(
+          json.data.map((e: any) => ({
+            id: e._id,
+            rep: e.repName,
+            code: e.employeeCode,
+            category: e.category || 'LOCAL',
+            details: e.details || '',
+            hasReceipt: Boolean(e.receiptBase64),
+            receiptPhoto: e.receiptBase64 || '',
+            amount: `₹${Number(e.amount || 0).toFixed(2)}`,
+            status: e.status || 'PENDING',
+            date: e.date || '',
+          }))
+        );
+      }
+    } catch (_) {}
+  };
+
+  const handleReviewExpense = async (id: string, status: 'APPROVED' | 'REJECTED') => {
+    try {
+      const res = await fetch(`${API_BASE}/v1/mongo/expenses/${id}/review`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status, reviewedBy: currentUser?.name || 'Super Admin' }),
+      });
+      if (res.ok) {
+        await fetchMongoExpenses();
+      }
+    } catch (_) {}
+  };
+
   useEffect(() => {
     fetchMongoShifts();
-    const interval = setInterval(fetchMongoShifts, 3000);
+    fetchMongoExpenses();
+    const interval = setInterval(() => {
+      fetchMongoShifts();
+      fetchMongoExpenses();
+    }, 3000);
     return () => clearInterval(interval);
   }, []);
 
@@ -2576,7 +2617,18 @@ export default function DashboardPage() {
                       <td className="p-3.5 text-slate-600">{exp.details}</td>
                       <td className="p-3.5">
                         {exp.hasReceipt ? (
-                          <button className="text-blue-600 hover:text-blue-800 font-bold flex items-center gap-1">
+                          <button
+                            onClick={() =>
+                              setSelectedPhotoModal({
+                                title: `${exp.rep} — ${exp.category} Bill Photo`,
+                                photo: exp.receiptPhoto,
+                                repName: exp.rep,
+                                time: exp.date,
+                                details: exp.details,
+                              })
+                            }
+                            className="text-blue-600 hover:text-blue-800 font-bold flex items-center gap-1"
+                          >
                             <Camera className="w-3.5 h-3.5" /> View Photo
                           </button>
                         ) : (
@@ -2587,14 +2639,23 @@ export default function DashboardPage() {
                       <td className="p-3.5">
                         {exp.status === 'APPROVED' && <span className="bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded text-[10px] font-bold">Approved</span>}
                         {exp.status === 'PENDING' && <span className="bg-blue-100 text-blue-800 px-2 py-0.5 rounded text-[10px] font-bold">Pending Review</span>}
+                        {exp.status === 'REJECTED' && <span className="bg-rose-100 text-rose-800 px-2 py-0.5 rounded text-[10px] font-bold">Rejected</span>}
                         {exp.status === 'FLAGGED' && <span className="bg-red-100 text-red-800 px-2 py-0.5 rounded text-[10px] font-bold">Flagged Discrepancy</span>}
                       </td>
                       <td className="p-3.5 text-center">
                         <div className="flex items-center justify-center gap-1.5">
-                          <button className="p-1.5 bg-emerald-100 text-emerald-700 hover:bg-emerald-200 rounded transition" title="Approve">
+                          <button
+                            onClick={() => handleReviewExpense(exp.id, 'APPROVED')}
+                            className="p-1.5 bg-emerald-100 text-emerald-700 hover:bg-emerald-200 rounded transition"
+                            title="Approve"
+                          >
                             <Check className="w-3.5 h-3.5" />
                           </button>
-                          <button className="p-1.5 bg-red-100 text-red-700 hover:bg-red-200 rounded transition" title="Reject">
+                          <button
+                            onClick={() => handleReviewExpense(exp.id, 'REJECTED')}
+                            className="p-1.5 bg-red-100 text-red-700 hover:bg-red-200 rounded transition"
+                            title="Reject"
+                          >
                             <X className="w-3.5 h-3.5" />
                           </button>
                         </div>
@@ -4456,7 +4517,54 @@ export default function DashboardPage() {
         )}
 
         {/* ========================================================================= */}
-        {/* SALES MEMBER DAY PLANNER SCHOOLS + CHECK-IN & CHECK-OUT PHOTO MODAL       */}
+        {/* EXPENSE RECEIPT / BILL PHOTO MODAL                                        */}
+        {/* ========================================================================= */}
+        {selectedPhotoModal && (
+          <div className="fixed inset-0 z-[9995] bg-black/70 backdrop-blur-xs flex items-center justify-center p-4">
+            <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-lg w-full overflow-hidden">
+              <div className="p-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">
+                    {selectedPhotoModal.title || 'Receipt Photo'}
+                  </h3>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    {selectedPhotoModal.repName} • {selectedPhotoModal.time}
+                  </p>
+                </div>
+                <button
+                  onClick={() => setSelectedPhotoModal(null)}
+                  className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200 transition"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+              <div className="p-5 bg-slate-100 flex flex-col items-center gap-3">
+                {selectedPhotoModal.photo ? (
+                  <img
+                    src={selectedPhotoModal.photo}
+                    alt="Expense Receipt"
+                    className="max-h-[60vh] w-auto rounded-xl border border-slate-300 shadow-sm object-contain bg-white"
+                  />
+                ) : (
+                  <div className="py-12 text-xs text-slate-500">No photo available</div>
+                )}
+                {selectedPhotoModal.details && (
+                  <p className="text-xs text-slate-600 text-center bg-white px-3 py-2 rounded-lg border border-slate-200 w-full">
+                    {selectedPhotoModal.details}
+                  </p>
+                )}
+              </div>
+              <div className="p-3.5 border-t border-slate-200 bg-white flex justify-end">
+                <button
+                  onClick={() => setSelectedPhotoModal(null)}
+                  className="bg-slate-100 hover:bg-slate-200 text-slate-700 px-4 py-1.5 rounded-lg text-xs font-semibold transition"
+                >
+                  Close
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
         {/* ========================================================================= */}
         {selectedTeamMember && (
           <div className="fixed inset-0 z-[9990] bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">

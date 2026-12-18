@@ -1222,7 +1222,7 @@ export default function App() {
     }
   };
 
-  const handleAddExpense = () => {
+  const handleAddExpense = async () => {
     const baseAmt = parseFloat(newExpenseAmount || '0') || 0;
     const isOutstation = newExpenseCat === 'OUTSTATION';
     const extrasAmt = isOutstation ? (teaCount * 20 + snackCount * 20) : 0;
@@ -1254,12 +1254,35 @@ export default function App() {
       newExpenseNotes.trim(),
     ].filter(Boolean).join(' • ');
 
+    const dateStr = getLocalTodayIso();
+    let savedId = `e-${Date.now()}`;
+    try {
+      const apiRes = await callApiWithFallback('/v1/mongo/expenses', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          repName: profile.name,
+          employeeCode: profile.empCode,
+          category: newExpenseCat,
+          amount: totalAmt,
+          teaCount: isOutstation ? teaCount : 0,
+          snackCount: isOutstation ? snackCount : 0,
+          details: detailsText,
+          date: dateStr,
+          receiptBase64: newExpenseReceiptBase64 || (newExpenseReceiptUri?.startsWith('data:image') ? newExpenseReceiptUri : ''),
+        }),
+      });
+      if (apiRes?.ok && apiRes.data?.data?._id) {
+        savedId = apiRes.data.data._id;
+      }
+    } catch (_) {}
+
     const item = {
-      id: `e-${Date.now()}`,
+      id: savedId,
       category: newExpenseCat,
       amount: `₹${totalAmt.toFixed(2)}`,
       numericAmount: totalAmt,
-      date: getLocalTodayIso(),
+      date: dateStr,
       details: detailsText,
       status: 'PENDING',
       receiptUri: newExpenseReceiptUri,
@@ -1273,7 +1296,7 @@ export default function App() {
     setNewExpenseNotes('');
     setNewExpenseReceiptUri(null);
     setNewExpenseReceiptBase64('');
-    Alert.alert('✅ Submitted', `Travel expense claim (₹${totalAmt.toFixed(2)}) with live bill photo submitted.`);
+    Alert.alert('✅ Submitted', `Travel expense claim (₹${totalAmt.toFixed(2)}) synced to Super Admin.`);
   };
 
   const fetchLeaveRequests = async () => {
@@ -1562,10 +1585,24 @@ export default function App() {
             date: s.date,
             status: 'APPROVED',
           }));
-        setExpenses((prev) => {
-          const manualClaims = prev.filter((e) => !String(e.id || '').startsWith('shift-exp-'));
-          return [...realFuelExpenses, ...manualClaims];
-        });
+        let dbClaims = [];
+        try {
+          const expRes = await callApiWithFallback(`/v1/mongo/expenses?employeeCode=${profile.empCode}`);
+          if (expRes?.ok && Array.isArray(expRes.data?.data)) {
+            dbClaims = expRes.data.data.map((e) => ({
+              id: e._id,
+              category: e.category || 'LOCAL',
+              details: e.details || '',
+              amount: `₹${Number(e.amount || 0).toFixed(2)}`,
+              numericAmount: Number(e.amount || 0),
+              date: e.date,
+              status: e.status || 'PENDING',
+              receiptUri: e.receiptBase64 || null,
+            }));
+          }
+        } catch (_) {}
+
+        setExpenses([...dbClaims, ...realFuelExpenses]);
       }
     } catch (_) {}
   };

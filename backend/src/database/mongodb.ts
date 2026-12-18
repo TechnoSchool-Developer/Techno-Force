@@ -566,3 +566,43 @@ const SchoolVisitLogSchema = new mongoose.Schema<ISchoolVisitLog>(
 export const SchoolVisitLogModel: mongoose.Model<ISchoolVisitLog> =
   (mongoose.models.SchoolVisitLog as mongoose.Model<ISchoolVisitLog>) ||
   mongoose.model<ISchoolVisitLog>('SchoolVisitLog', SchoolVisitLogSchema);
+
+// =============================================================================
+// 7. TRAVEL EXPENSE CLAIM SCHEMA & MODEL (LOCAL / OUTSTATION + LIVE BILL PHOTO)
+// =============================================================================
+export interface IExpenseClaim {
+  repName: string;
+  employeeCode: string;
+  category: 'LOCAL' | 'OUTSTATION' | string;
+  amount: number;
+  teaCount?: number;
+  snackCount?: number;
+  details: string;
+  date: string;
+  status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'FLAGGED';
+  receiptBase64?: string;
+  reviewedBy?: string;
+  adminComment?: string;
+}
+
+const ExpenseClaimSchema = new mongoose.Schema<IExpenseClaim>(
+  {
+    repName: { type: String, required: true },
+    employeeCode: { type: String, required: true },
+    category: { type: String, default: 'LOCAL' },
+    amount: { type: Number, required: true },
+    teaCount: { type: Number, default: 0 },
+    snackCount: { type: Number, default: 0 },
+    details: { type: String, default: '' },
+    date: { type: String, required: true },
+    status: { type: String, enum: ['PENDING', 'APPROVED', 'REJECTED', 'FLAGGED'], default: 'PENDING' },
+    receiptBase64: { type: String, default: '' },
+    reviewedBy: { type: String, default: '' },
+    adminComment: { type: String, default: '' },
+  },
+  { timestamps: true }
+);
+
+export const ExpenseClaimModel: mongoose.Model<IExpenseClaim> =
+  (mongoose.models.ExpenseClaim as mongoose.Model<IExpenseClaim>) ||
+  mongoose.model<IExpenseClaim>('ExpenseClaim', ExpenseClaimSchema);
