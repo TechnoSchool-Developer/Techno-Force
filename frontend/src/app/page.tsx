@@ -1584,8 +1584,12 @@ export default function DashboardPage() {
         {/* TAB 1: LIVE RADAR MAP                                                    */}
         {/* ========================================================================= */}
         {activeTab === 'RADAR' && (() => {
-          const activeLiveReps = shifts
-            .filter((s: any) => s.status === 'ACTIVE' && typeof s.lat === 'number' && typeof s.lng === 'number')
+          const todayIso = getLocalTodayIso();
+          const todayActiveShifts = shifts.filter(
+            (s: any) => s.status === 'ACTIVE' && s.date === todayIso
+          );
+          const activeLiveReps = todayActiveShifts
+            .filter((s: any) => typeof s.lat === 'number' && typeof s.lng === 'number')
             .map((s: any, idx: number) => ({
               id: s.id || `live-${idx}`,
               name: `${s.rep} (${s.code})`,
@@ -1596,7 +1600,7 @@ export default function DashboardPage() {
               vehicle: s.vehicle || 'Bike',
               isAlert: false,
             }));
-          const liveShift = shifts[0] || null;
+          const liveShift = todayActiveShifts[0] || null;
           return (
           <div className="flex-1 flex overflow-hidden">
             {/* Map Section */}
@@ -1604,7 +1608,7 @@ export default function DashboardPage() {
               <LiveMap selectedRep={selectedRep} onSelectRep={setSelectedRep} reps={activeLiveReps} />
               {activeLiveReps.length === 0 && (
                 <div className="absolute top-4 left-1/2 -translate-x-1/2 z-[500] bg-white/95 border border-teal-200 px-4 py-2 rounded-full shadow-md text-xs font-bold text-[#063B36]">
-                  📍 No active field reps checked in right now (0 live locations)
+                  📍 No active field reps checked in today ({todayIso}) right now (0 live locations)
                 </div>
               )}
             </div>
