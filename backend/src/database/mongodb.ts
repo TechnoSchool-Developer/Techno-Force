@@ -50,9 +50,11 @@ export interface IShift {
   startPhotoUrl?: string;
   startPhotoSizeKb?: number;
   startPhotoBase64?: string;
+  startOdometerPhotoBase64?: string;
   endPhotoUrl?: string;
   endPhotoSizeKb?: number;
   endPhotoBase64?: string;
+  endOdometerPhotoBase64?: string;
   checkInFaceVerified?: boolean;
   checkOutFaceVerified?: boolean;
   checkInLocation?: {
@@ -61,6 +63,11 @@ export interface IShift {
     address?: string;
     distanceFromBaseMeters?: number;
     isWithin1Km?: boolean;
+  };
+  checkOutLocation?: {
+    latitude: number;
+    longitude: number;
+    address?: string;
   };
   liveLocation?: {
     latitude: number;
@@ -100,9 +107,11 @@ const ShiftSchema = new mongoose.Schema<IShift>(
     startPhotoUrl: { type: String },
     startPhotoSizeKb: { type: Number, default: 48.0 },
     startPhotoBase64: { type: String },
+    startOdometerPhotoBase64: { type: String },
     endPhotoUrl: { type: String },
     endPhotoSizeKb: { type: Number, default: 48.0 },
     endPhotoBase64: { type: String },
+    endOdometerPhotoBase64: { type: String },
     checkInFaceVerified: { type: Boolean, default: true },
     checkOutFaceVerified: { type: Boolean, default: true },
     checkInLocation: {
@@ -111,6 +120,11 @@ const ShiftSchema = new mongoose.Schema<IShift>(
       address: { type: String },
       distanceFromBaseMeters: { type: Number },
       isWithin1Km: { type: Boolean, default: true },
+    },
+    checkOutLocation: {
+      latitude: { type: Number },
+      longitude: { type: Number },
+      address: { type: String },
     },
     liveLocation: {
       latitude: { type: Number },

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   StyleSheet,
   Text,
@@ -12,6 +12,7 @@ import {
   Image,
   ActivityIndicator,
   Linking,
+  Animated,
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import * as ImagePicker from 'expo-image-picker';
@@ -23,8 +24,42 @@ export default function App() {
 
   // 3-Role Authentication State (Employee: Isravel, Manager: Karthik Rajan, Super Admin: Arun Prasad)
   const [currentUser, setCurrentUser] = useState(null);
+  const [isAuthHydrated, setIsAuthHydrated] = useState(false);
+  const [isRefreshingApp, setIsRefreshingApp] = useState(false);
   const [loginIdentifier, setLoginIdentifier] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
+  const [showLoginPassword, setShowLoginPassword] = useState(false);
+  const [focusedLoginField, setFocusedLoginField] = useState(null);
+  const loginFadeAnim = useRef(new Animated.Value(0)).current;
+  const loginSlideAnim = useRef(new Animated.Value(22)).current;
+  const loginLogoScale = useRef(new Animated.Value(0.92)).current;
+
+  useEffect(() => {
+    if (!currentUser) {
+      loginFadeAnim.setValue(0);
+      loginSlideAnim.setValue(22);
+      loginLogoScale.setValue(0.92);
+      Animated.parallel([
+        Animated.timing(loginFadeAnim, {
+          toValue: 1,
+          duration: 480,
+          useNativeDriver: true,
+        }),
+        Animated.spring(loginSlideAnim, {
+          toValue: 0,
+          friction: 7,
+          tension: 50,
+          useNativeDriver: true,
+        }),
+        Animated.spring(loginLogoScale, {
+          toValue: 1,
+          friction: 6,
+          tension: 55,
+          useNativeDriver: true,
+        }),
+      ]).start();
+    }
+  }, [currentUser]);
   const [loginError, setLoginError] = useState('');
   const [isLoggingIn, setIsLoggingIn] = useState(false);
 
@@ -485,6 +520,102 @@ export default function App() {
     } catch (_) {}
   };
 
+  const saveAppSession = async (userObj, tabName, hostUrl) => {
+    try {
+      const payload = JSON.stringify({ user: userObj, activeTab: tabName, serverHost: hostUrl || activeServerHost });
+      if (typeof window !== 'undefined' && window.localStorage) {
+        window.localStorage.setItem('techno_crm_mobile_session', payload);
+      } else {
+        const FS = require('expo-file-system');
+        if (FS?.documentDirectory) {
+          await FS.writeAsStringAsync(`${FS.documentDirectory}techno_crm_session.json`, payload);
+        }
+      }
+    } catch (_) {}
+  };
+
+  const clearAppSession = async () => {
+    try {
+      if (typeof window !== 'undefined' && window.localStorage) {
+        window.localStorage.removeItem('techno_crm_mobile_session');
+      } else {
+        const FS = require('expo-file-system');
+        if (FS?.documentDirectory) {
+          await FS.deleteAsync(`${FS.documentDirectory}techno_crm_session.json`, { idempotent: true });
+        }
+      }
+    } catch (_) {}
+  };
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        let raw = null;
+        if (typeof window !== 'undefined' && window.localStorage) {
+          raw = window.localStorage.getItem('techno_crm_mobile_session');
+        } else {
+          const FS = require('expo-file-system');
+          if (FS?.documentDirectory) {
+            const fileUri = `${FS.documentDirectory}techno_crm_session.json`;
+            const info = await FS.getInfoAsync(fileUri);
+            if (info?.exists) raw = await FS.readAsStringAsync(fileUri);
+          }
+        }
+        if (!cancelled && raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed?.user?.employeeCode) {
+            const u = parsed.user;
+            const h = parsed.serverHost || activeServerHost;
+            setActiveServerHost(h);
+            setCurrentUser(u);
+            const uBike = (u.vehicles || []).find((v) => v.vehicleType === 'BIKE')?.registrationNumber || '';
+            const uCar = (u.vehicles || []).find((v) => v.vehicleType === 'CAR')?.registrationNumber || '';
+            setSavedBikeNumber(uBike);
+            setSavedCarNumber(uCar);
+            if (parsed.activeTab) {
+              setActiveTab(parsed.activeTab);
+            } else {
+              setActiveTab(u.role === 'SUPER_ADMIN' ? 'COMMAND' : 'ATTENDANCE');
+            }
+            fetchMonthlyGoal(h, u.employeeCode);
+            fetchMobileSystemUsers(h);
+            if (u.role === 'MANAGER' || u.role === 'SUPER_ADMIN') {
+              fetchTeamOverview(h);
+            }
+          }
+        }
+      } catch (_) {}
+      if (!cancelled) setIsAuthHydrated(true);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!isAuthHydrated || !currentUser) return;
+    saveAppSession(currentUser, activeTab, activeServerHost);
+  }, [activeTab, currentUser, isAuthHydrated]);
+
+  const handleManualReloadApp = async () => {
+    if (isRefreshingApp) return;
+    setIsRefreshingApp(true);
+    try {
+      await Promise.all([
+        fetchRealShiftsAndExpenses(),
+        fetchWeeklyPlans(),
+        fetchMonthlyGoal(),
+        fetchMobileSystemUsers(),
+        refreshLocation(),
+        ...(currentUser?.role === 'MANAGER' || currentUser?.role === 'SUPER_ADMIN'
+          ? [fetchTeamOverview(), fetchLeaveRequests()]
+          : []),
+      ]);
+    } catch (_) {}
+    setIsRefreshingApp(false);
+  };
+
   const handleMobileLogin = async () => {
     setLoginError('');
     setIsLoggingIn(true);
@@ -511,11 +642,9 @@ export default function App() {
           if (json.data.role === 'MANAGER' || json.data.role === 'SUPER_ADMIN') {
             fetchTeamOverview(h);
           }
-          if (json.data.role === 'SUPER_ADMIN') {
-            setActiveTab('COMMAND');
-          } else {
-            setActiveTab('ATTENDANCE');
-          }
+          const nextTab = json.data.role === 'SUPER_ADMIN' ? 'COMMAND' : 'ATTENDANCE';
+          setActiveTab(nextTab);
+          saveAppSession(json.data, nextTab, h);
           loggedIn = true;
           break;
         } else if (res.status === 401) {
@@ -1137,35 +1266,51 @@ export default function App() {
 
       const compressedSize = faceResult.photoSizeKb ? `${faceResult.photoSizeKb} KB` : '18.5 KB';
 
-      // Upload check-in directly to live MongoDB Atlas as JSON
-      try {
-        const checkInRes = await callApiWithFallback('/v1/mongo/check-in', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            repName: profile.name,
-            employeeCode: profile.empCode,
-            vehicle: vehicle,
-            vehicleNumber: (vehicle === 'BIKE' ? savedBikeNumber : savedCarNumber) || '',
-            startKm: startKm.toString(),
-            imageBase64: photoBase64 ? ('data:image/jpeg;base64,' + photoBase64) : undefined,
-            startOdometerPhotoBase64: startOdometerPhotoBase64 || undefined,
-            latitude: currentCoords ? currentCoords.latitude.toString() : '13.0886',
-            longitude: currentCoords ? currentCoords.longitude.toString() : '80.1748',
-            distanceFromBaseMeters: distanceFromTargetMeters.toString(),
-            allocatedLocationName: `${effectiveTarget.name} (${effectiveTarget.campus})`,
-            targetLatitude: effectiveTarget.latitude ?? currentCoords?.latitude,
-            targetLongitude: effectiveTarget.longitude ?? currentCoords?.longitude,
-            distanceFromTargetMeters: distanceFromTargetMeters.toString(),
-            deviceUuid: profile.deviceUuid,
-          }),
-        });
+      // Capture fresh GPS coordinates if not yet populated (Duty Check-In allowed anywhere)
+      let liveCoords = currentCoords;
+      if (!liveCoords) {
+        try {
+          const perm = await Location.requestForegroundPermissionsAsync();
+          if (perm.status === 'granted') {
+            const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+            if (loc?.coords) {
+              liveCoords = { latitude: loc.coords.latitude, longitude: loc.coords.longitude };
+              setCurrentCoords(liveCoords);
+            }
+          }
+        } catch (_) {}
+      }
 
-        if (checkInRes.data?.success && checkInRes.data?.data?._id) {
-          setCurrentShiftId(checkInRes.data.data._id);
-        }
-      } catch (uploadErr) {
-        console.warn('MongoDB upload error:', uploadErr.message);
+      // Upload check-in directly to live MongoDB Atlas as JSON
+      const checkInRes = await callApiWithFallback('/v1/mongo/check-in', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          repName: profile.name,
+          employeeCode: profile.empCode,
+          vehicle: vehicle,
+          vehicleNumber: (vehicle === 'BIKE' ? savedBikeNumber : savedCarNumber) || '',
+          startKm: startKm.toString(),
+          imageBase64: photoBase64 ? ('data:image/jpeg;base64,' + photoBase64) : undefined,
+          startOdometerPhotoBase64: startOdometerPhotoBase64 || undefined,
+          latitude: liveCoords ? liveCoords.latitude.toString() : undefined,
+          longitude: liveCoords ? liveCoords.longitude.toString() : undefined,
+          distanceFromBaseMeters: distanceFromTargetMeters.toString(),
+          allocatedLocationName: `${effectiveTarget.name} (${effectiveTarget.campus})`,
+          targetLatitude: effectiveTarget.latitude ?? liveCoords?.latitude,
+          targetLongitude: effectiveTarget.longitude ?? liveCoords?.longitude,
+          distanceFromTargetMeters: distanceFromTargetMeters.toString(),
+          deviceUuid: profile.deviceUuid,
+        }),
+      });
+
+      if (!checkInRes?.ok || !checkInRes.data?.success) {
+        Alert.alert('❌ Check-In Failed', checkInRes?.data?.message || 'Unable to save Check-In to server.');
+        return;
+      }
+
+      if (checkInRes.data?.data?._id) {
+        setCurrentShiftId(checkInRes.data.data._id);
       }
 
       setStartPhotoUri(photoUri);
@@ -1178,8 +1323,8 @@ export default function App() {
       setCheckInTime(timeStr);
 
       Alert.alert(
-        '✅ Geofence & Face Verified! Checked In 👤',
-        `• Allocated Location: ${effectiveTarget.name}\n• Geofence: ${distanceFromTargetMeters}m from campus (Within 200m Limit - PASSED)\n• Face Detection: PASSED (Real Face Verified)\n• Compressed Size: ${compressedSize} (<= 20 KB WebP)\n• Database: Synced to live MongoDB Atlas\n• Check-In Time: ${timeStr}\n• Vehicle: ${vehicle} (${startKm} KM)\n• Live Duty Timer Started!`
+        '✅ Checked In Anywhere (Odometer + Face Verified) 👤',
+        `• Location: Live GPS Captured (Check-In Anywhere)\n• Start Odometer: ${startKm} KM (Photo Verified)\n• Face Detection: PASSED (${compressedSize})\n• Database: Synced to live MongoDB Atlas\n• Check-In Time: ${timeStr}`
       );
     } catch (err) {
       Alert.alert('Error', 'Unable to process check-in: ' + err.message);
@@ -1268,21 +1413,36 @@ export default function App() {
         ? schoolWorkingHoursSummary.formatted
         : formatTimer(elapsedSeconds);
 
-      // Upload check-out directly to live MongoDB Atlas as JSON
+      let liveOutCoords = currentCoords;
       try {
-        await callApiWithFallback('/v1/mongo/check-out', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            shiftId: currentShiftId,
-            endKm: endKm.toString(),
-            duration: finalDuration,
-            imageBase64: photoBase64 ? ('data:image/jpeg;base64,' + photoBase64) : undefined,
-            endOdometerPhotoBase64: endOdometerPhotoBase64 || undefined,
-          }),
-        });
-      } catch (uploadErr) {
-        console.warn('MongoDB checkout upload error:', uploadErr.message);
+        const perm = await Location.requestForegroundPermissionsAsync();
+        if (perm.status === 'granted') {
+          const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+          if (loc?.coords) {
+            liveOutCoords = { latitude: loc.coords.latitude, longitude: loc.coords.longitude };
+            setCurrentCoords(liveOutCoords);
+          }
+        }
+      } catch (_) {}
+
+      // Upload check-out directly to live MongoDB Atlas as JSON
+      const checkOutRes = await callApiWithFallback('/v1/mongo/check-out', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          shiftId: currentShiftId,
+          endKm: endKm.toString(),
+          duration: finalDuration,
+          imageBase64: photoBase64 ? ('data:image/jpeg;base64,' + photoBase64) : undefined,
+          endOdometerPhotoBase64: endOdometerPhotoBase64 || undefined,
+          latitude: liveOutCoords ? liveOutCoords.latitude.toString() : undefined,
+          longitude: liveOutCoords ? liveOutCoords.longitude.toString() : undefined,
+        }),
+      });
+
+      if (!checkOutRes?.ok || !checkOutRes.data?.success) {
+        Alert.alert('❌ Check-Out Failed', checkOutRes?.data?.message || 'Unable to save Check-Out to server.');
+        return;
       }
 
       setEndPhotoUri(photoUri);
@@ -2101,61 +2261,210 @@ export default function App() {
 
   if (!currentUser) {
     return (
-      <SafeAreaView style={[styles.container, { backgroundColor: '#063B36', justifyContent: 'center', padding: 20 }]}>
-        <StatusBar style="light" />
-        <View style={{ backgroundColor: '#FFFFFF', borderRadius: 20, padding: 22, shadowColor: '#000', shadowOpacity: 0.2, shadowRadius: 12, elevation: 6 }}>
-          <View style={{ alignItems: 'center', marginBottom: 16 }}>
-            <Image
-              source={require('./assets/text_format_logo.png')}
-              style={{ width: 200, height: 48 }}
-              resizeMode="contain"
-            />
-            <Text style={{ fontSize: 11, fontWeight: '700', color: '#00796B', marginTop: 6, letterSpacing: 1 }}>
-              WORKFORCE LOGIN
-            </Text>
-          </View>
+      <SafeAreaView style={[styles.container, { backgroundColor: '#F4FAF9', justifyContent: 'center', padding: 20, overflow: 'hidden' }]}>
+        <StatusBar style="dark" />
+        {/* Soft Light-Theme Ambient Brand Accents */}
+        <View
+          pointerEvents="none"
+          style={{
+            position: 'absolute',
+            top: -80,
+            left: -70,
+            width: 240,
+            height: 240,
+            borderRadius: 120,
+            backgroundColor: 'rgba(0, 151, 136, 0.10)',
+          }}
+        />
+        <View
+          pointerEvents="none"
+          style={{
+            position: 'absolute',
+            bottom: -90,
+            right: -70,
+            width: 260,
+            height: 260,
+            borderRadius: 130,
+            backgroundColor: 'rgba(242, 101, 0, 0.08)',
+          }}
+        />
 
-          <Text style={{ fontSize: 11, fontWeight: '700', color: '#475569', marginBottom: 4 }}>EMAIL OR EMPLOYEE CODE</Text>
-          <TextInput
-            value={loginIdentifier}
-            onChangeText={setLoginIdentifier}
-            placeholder="Enter email or employee code"
-            autoCapitalize="none"
-            style={{ borderWidth: 1, borderColor: '#CBD5E1', borderRadius: 10, paddingHorizontal: 12, paddingVertical: 10, fontSize: 14, marginBottom: 12, backgroundColor: '#F8FAFC' }}
-          />
-
-          <Text style={{ fontSize: 11, fontWeight: '700', color: '#475569', marginBottom: 4 }}>PASSWORD</Text>
-          <TextInput
-            value={loginPassword}
-            onChangeText={setLoginPassword}
-            placeholder="Enter password"
-            secureTextEntry
-            style={{ borderWidth: 1, borderColor: '#CBD5E1', borderRadius: 10, paddingHorizontal: 12, paddingVertical: 10, fontSize: 14, marginBottom: 12, backgroundColor: '#F8FAFC' }}
-          />
-
-          {loginError ? (
-            <Text style={{ color: '#DC2626', fontSize: 12, fontWeight: '700', marginBottom: 10 }}>❌ {loginError}</Text>
-          ) : null}
-
-          <TouchableOpacity
-            onPress={handleMobileLogin}
-            disabled={isLoggingIn}
-            style={{ backgroundColor: '#009788', paddingVertical: 13, borderRadius: 10, alignItems: 'center', marginBottom: 4 }}
+        <Animated.View
+          style={{
+            opacity: loginFadeAnim,
+            transform: [{ translateY: loginSlideAnim }],
+          }}
+        >
+          {/* Top Brand Header */}
+          <Animated.View
+            style={{
+              alignItems: 'center',
+              marginBottom: 18,
+              transform: [{ scale: loginLogoScale }],
+            }}
           >
-            <Text style={{ color: '#FFFFFF', fontWeight: '800', fontSize: 14 }}>
-              {isLoggingIn ? 'Signing In...' : '🚀 Sign In to Techno School'}
-            </Text>
-          </TouchableOpacity>
-        </View>
+            <View style={{ paddingVertical: 6, marginBottom: 8 }}>
+              <Image
+                source={require('./assets/text_format_logo.png')}
+                style={{ width: 210, height: 50, mixBlendMode: 'multiply' }}
+                resizeMode="contain"
+              />
+            </View>
+            <View
+              style={{
+                backgroundColor: '#FFFFFF',
+                paddingHorizontal: 12,
+                paddingVertical: 4,
+                borderRadius: 999,
+                borderWidth: 1,
+                borderColor: '#CCFBF1',
+              }}
+            >
+              <Text style={{ fontSize: 10, fontWeight: '900', color: '#00796B', letterSpacing: 1.1 }}>
+                ✨ TECHNO SCHOOL • FIELD FORCE CRM
+              </Text>
+            </View>
+          </Animated.View>
+
+          {/* Elevated Light Login Card */}
+          <View
+            style={{
+              backgroundColor: '#FFFFFF',
+              borderRadius: 24,
+              overflow: 'hidden',
+              borderWidth: 1,
+              borderColor: '#D5ECE8',
+              shadowColor: '#063B36',
+              shadowOpacity: 0.12,
+              shadowRadius: 20,
+              shadowOffset: { width: 0, height: 10 },
+              elevation: 8,
+            }}
+          >
+            {/* Brand Top Accent Strip */}
+            <View style={{ flexDirection: 'row', height: 5 }}>
+              <View style={{ flex: 2, backgroundColor: '#009788' }} />
+              <View style={{ flex: 1, backgroundColor: '#063B36' }} />
+              <View style={{ flex: 1, backgroundColor: '#F26500' }} />
+            </View>
+
+            <View style={{ padding: 22 }}>
+              <Text style={{ fontSize: 21, fontWeight: '900', color: '#063B36', letterSpacing: -0.3 }}>
+                Welcome Back
+              </Text>
+              <Text style={{ fontSize: 12, color: '#64748B', marginTop: 3, marginBottom: 18 }}>
+                Sign in with your workforce credentials to start duty
+              </Text>
+
+              <Text style={{ fontSize: 11, fontWeight: '800', color: '#475569', letterSpacing: 0.6, marginBottom: 6 }}>
+                EMAIL OR EMPLOYEE CODE
+              </Text>
+              <TextInput
+                value={loginIdentifier}
+                onChangeText={setLoginIdentifier}
+                onFocus={() => setFocusedLoginField('id')}
+                onBlur={() => setFocusedLoginField(null)}
+                placeholder="Enter email or employee code"
+                placeholderTextColor="#94A3B8"
+                autoCapitalize="none"
+                style={{
+                  borderWidth: 1.5,
+                  borderColor: focusedLoginField === 'id' ? '#009788' : '#E2E8F0',
+                  borderRadius: 12,
+                  paddingHorizontal: 14,
+                  paddingVertical: 11,
+                  fontSize: 14,
+                  fontWeight: '600',
+                  color: '#0F172A',
+                  marginBottom: 14,
+                  backgroundColor: focusedLoginField === 'id' ? '#FFFFFF' : '#F8FBFA',
+                }}
+              />
+
+              <Text style={{ fontSize: 11, fontWeight: '800', color: '#475569', letterSpacing: 0.6, marginBottom: 6 }}>
+                PASSWORD
+              </Text>
+              <View
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  borderWidth: 1.5,
+                  borderColor: focusedLoginField === 'pw' ? '#009788' : '#E2E8F0',
+                  borderRadius: 12,
+                  backgroundColor: focusedLoginField === 'pw' ? '#FFFFFF' : '#F8FBFA',
+                  marginBottom: 14,
+                  paddingRight: 10,
+                }}
+              >
+                <TextInput
+                  value={loginPassword}
+                  onChangeText={setLoginPassword}
+                  onFocus={() => setFocusedLoginField('pw')}
+                  onBlur={() => setFocusedLoginField(null)}
+                  placeholder="Enter password"
+                  placeholderTextColor="#94A3B8"
+                  secureTextEntry={!showLoginPassword}
+                  style={{
+                    flex: 1,
+                    paddingHorizontal: 14,
+                    paddingVertical: 11,
+                    fontSize: 14,
+                    fontWeight: '600',
+                    color: '#0F172A',
+                  }}
+                />
+                <TouchableOpacity
+                  onPress={() => setShowLoginPassword((prev) => !prev)}
+                  style={{ padding: 6 }}
+                >
+                  <Text style={{ fontSize: 14 }}>{showLoginPassword ? '🙈' : '👁️'}</Text>
+                </TouchableOpacity>
+              </View>
+
+              {loginError ? (
+                <View style={{ backgroundColor: '#FFF1F2', borderWidth: 1, borderColor: '#FECDD3', borderRadius: 10, padding: 10, marginBottom: 12 }}>
+                  <Text style={{ color: '#BE123C', fontSize: 12, fontWeight: '700' }}>❌ {loginError}</Text>
+                </View>
+              ) : null}
+
+              <TouchableOpacity
+                onPress={handleMobileLogin}
+                disabled={isLoggingIn}
+                activeOpacity={0.85}
+                style={{
+                  backgroundColor: '#009788',
+                  paddingVertical: 14,
+                  borderRadius: 14,
+                  alignItems: 'center',
+                  shadowColor: '#009788',
+                  shadowOpacity: 0.28,
+                  shadowRadius: 10,
+                  shadowOffset: { width: 0, height: 5 },
+                  elevation: 5,
+                  opacity: isLoggingIn ? 0.65 : 1,
+                }}
+              >
+                <Text style={{ color: '#FFFFFF', fontWeight: '900', fontSize: 14, letterSpacing: 0.3 }}>
+                  {isLoggingIn ? 'Signing In...' : 'Sign In to Techno School  ➔'}
+                </Text>
+              </TouchableOpacity>
+
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 16, paddingTop: 12, borderTopWidth: 1, borderTopColor: '#F1F5F9' }}>
+                <Text style={{ fontSize: 10, fontWeight: '700', color: '#94A3B8' }}>🔒 Encrypted Session</Text>
+                <Text style={{ fontSize: 10, fontWeight: '700', color: '#94A3B8' }}>Employee • Manager • Admin</Text>
+              </View>
+            </View>
+          </View>
+        </Animated.View>
       </SafeAreaView>
     );
   }
 
   return (
     <SafeAreaView style={styles.container}>
-      <StatusBar style="light" />
+      <StatusBar style="dark" />
 
-      {/* Corporate Header with Hamburger Menu Button */}
+      {/* Light-Theme Corporate Header with Techno School Logo */}
       <View style={styles.header}>
         <View style={styles.headerRow}>
           <TouchableOpacity
@@ -2166,17 +2475,47 @@ export default function App() {
             <Text style={styles.hamburgerIcon}>☰</Text>
           </TouchableOpacity>
 
+          <Image
+            source={require('./assets/app-icon.png')}
+            style={{ width: 30, height: 30, borderRadius: 8, marginRight: 8 }}
+            resizeMode="contain"
+          />
+
           <View style={styles.headerTitleBox}>
-            <Text style={{ fontSize: 15, fontWeight: '900', color: '#FFFFFF', letterSpacing: 0.3 }}>
+            <Text style={{ fontSize: 15, fontWeight: '900', color: '#063B36', letterSpacing: 0.2 }}>
               Techno School CRM
             </Text>
             <Text style={styles.headerSub}>{profile.name} • {profile.empCode}</Text>
           </View>
 
-          <View style={[styles.statusBadge, isShiftActive ? styles.badgeActive : styles.badgeInactive]}>
-            <Text style={styles.badgeText}>
-              {isShiftActive ? `● ON DUTY (${formatTimer(elapsedSeconds)})` : 'OFF DUTY'}
-            </Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            <TouchableOpacity
+              onPress={handleManualReloadApp}
+              disabled={isRefreshingApp}
+              style={{
+                width: 32,
+                height: 32,
+                borderRadius: 16,
+                backgroundColor: '#F0FDFA',
+                borderWidth: 1,
+                borderColor: '#CCFBF1',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+              accessibilityLabel="Reload App Data"
+            >
+              {isRefreshingApp ? (
+                <ActivityIndicator size="small" color="#009788" />
+              ) : (
+                <Text style={{ fontSize: 14, color: '#00796B', fontWeight: '900' }}>🔄</Text>
+              )}
+            </TouchableOpacity>
+
+            <View style={[styles.statusBadge, isShiftActive ? styles.badgeActive : styles.badgeInactive]}>
+              <Text style={[styles.badgeText, !isShiftActive && { color: '#475569' }]}>
+                {isShiftActive ? `● ON DUTY (${formatTimer(elapsedSeconds)})` : 'OFF DUTY'}
+              </Text>
+            </View>
           </View>
         </View>
       </View>
@@ -2904,10 +3243,10 @@ export default function App() {
                   <Text style={{ color: '#FFFFFF', fontWeight: '800', fontSize: 13 }}>🔄 Refresh</Text>
                 </TouchableOpacity>
                 <TouchableOpacity
-                  style={{ flex: 1, backgroundColor: '#063B36', paddingVertical: 11, borderRadius: 10, alignItems: 'center' }}
+                  style={{ flex: 1, backgroundColor: '#F0FDFA', borderWidth: 1, borderColor: '#99F6E4', paddingVertical: 11, borderRadius: 10, alignItems: 'center' }}
                   onPress={() => { fetchWeeklyPlans(); fetchSchoolsByPincode(pincodeSearch); setShowWeeklyPlanModal(true); }}
                 >
-                  <Text style={{ color: '#FFFFFF', fontWeight: '800', fontSize: 13 }}>📅 Weekly Plan</Text>
+                  <Text style={{ color: '#063B36', fontWeight: '800', fontSize: 13 }}>📅 Weekly Plan</Text>
                 </TouchableOpacity>
               </View>
             </View>
@@ -3149,7 +3488,10 @@ export default function App() {
             <Text style={styles.profilePhone}>{profile.phone}</Text>
             <Text style={styles.profileEmail}>{profile.email}</Text>
             <TouchableOpacity
-              onPress={() => setCurrentUser(null)}
+              onPress={() => {
+                clearAppSession();
+                setCurrentUser(null);
+              }}
               style={{ marginTop: 10, backgroundColor: '#FEE2E2', paddingHorizontal: 16, paddingVertical: 6, borderRadius: 8, borderWidth: 1, borderColor: '#FECACA' }}
             >
               <Text style={{ color: '#B91C1C', fontSize: 12, fontWeight: '800' }}>🚪 Logout ({currentUser.role})</Text>
@@ -3276,7 +3618,7 @@ export default function App() {
                     Alert.alert('✅ Sent for Approval', 'Monthly Plan sent directly to Super Admin for approval.');
                   }
                 }}
-                style={{ backgroundColor: '#063B36', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 6 }}
+                style={{ backgroundColor: '#009788', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 6 }}
               >
                 <Text style={{ color: '#FFFFFF', fontSize: 11, fontWeight: '800' }}>🚀 Send Approval</Text>
               </TouchableOpacity>
@@ -3329,7 +3671,7 @@ export default function App() {
                   } catch (_) {}
                   setIsFetchingMobileMonthly(false);
                 }}
-                style={{ backgroundColor: '#063B36', paddingHorizontal: 14, justifyContent: 'center', borderRadius: 8 }}
+                style={{ backgroundColor: '#009788', paddingHorizontal: 14, justifyContent: 'center', borderRadius: 8 }}
               >
                 <Text style={{ color: '#FFF', fontWeight: '800', fontSize: 12 }}>
                   {isFetchingMobileMonthly ? '...' : '🔍 Fetch'}
@@ -3509,13 +3851,19 @@ export default function App() {
       {/* ========================================================================= */}
       {activeTab === 'COMMAND' && (
         <ScrollView contentContainerStyle={styles.content}>
-          <View style={{ backgroundColor: '#063B36', borderRadius: 16, padding: 16, marginBottom: 14 }}>
-            <Text style={{ color: '#FFFFFF', fontSize: 16, fontWeight: '900' }}>
-              {currentUser?.role === 'SUPER_ADMIN' ? '👑 Super Admin Command Center' : '🧑‍💼 Manager Approvals & Team'}
-            </Text>
-            <Text style={{ color: '#99F6E4', fontSize: 11, marginTop: 2 }}>
-              1:1 Live Sync with Web Portal • {currentUser?.name} ({currentUser?.employeeCode})
-            </Text>
+          <View style={{ backgroundColor: '#FFFFFF', borderRadius: 18, overflow: 'hidden', borderWidth: 1, borderColor: '#D5ECE8', marginBottom: 14, shadowColor: '#063B36', shadowOpacity: 0.06, shadowRadius: 10, elevation: 3 }}>
+            <View style={{ flexDirection: 'row', height: 4 }}>
+              <View style={{ flex: 2, backgroundColor: '#009788' }} />
+              <View style={{ flex: 1, backgroundColor: '#F26500' }} />
+            </View>
+            <View style={{ padding: 16 }}>
+              <Text style={{ color: '#063B36', fontSize: 16, fontWeight: '900' }}>
+                {currentUser?.role === 'SUPER_ADMIN' ? '👑 Super Admin Command Center' : '🧑‍💼 Manager Approvals & Team'}
+              </Text>
+              <Text style={{ color: '#00796B', fontSize: 11, fontWeight: '600', marginTop: 2 }}>
+                1:1 Live Sync with Web Portal • {currentUser?.name} ({currentUser?.employeeCode})
+              </Text>
+            </View>
           </View>
 
           {/* Live KPI Row */}
@@ -4861,7 +5209,7 @@ export default function App() {
                             <Text style={styles.wpReworkCtaBtnText}>✏️ Edit Plan</Text>
                           </TouchableOpacity>
                           <TouchableOpacity
-                            style={[styles.wpReworkCtaBtn, { flex: 1, marginTop: 0, backgroundColor: '#063B36' }]}
+                            style={[styles.wpReworkCtaBtn, { flex: 1, marginTop: 0, backgroundColor: '#009788' }]}
                             onPress={async () => {
                               try {
                                 const r = await callApiWithFallback(`/v1/mongo/weekly-plans/${selectedPlan._id}/rework`, {
@@ -5530,15 +5878,22 @@ export default function App() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#F5F8F7',
+    backgroundColor: '#F4FAF9',
   },
   boldText: {
     fontWeight: 'bold',
   },
   header: {
-    backgroundColor: '#063B36',
-    paddingVertical: 12,
-    paddingHorizontal: 16,
+    backgroundColor: '#FFFFFF',
+    paddingVertical: 11,
+    paddingHorizontal: 14,
+    borderBottomWidth: 1,
+    borderBottomColor: '#D5ECE8',
+    shadowColor: '#063B36',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.06,
+    shadowRadius: 8,
+    elevation: 3,
   },
   headerRow: {
     flexDirection: 'row',
@@ -5547,17 +5902,19 @@ const styles = StyleSheet.create({
   },
   hamburgerBtn: {
     padding: 6,
-    marginRight: 10,
-    borderRadius: 8,
-    backgroundColor: 'rgba(255, 255, 255, 0.12)',
+    marginRight: 8,
+    borderRadius: 10,
+    backgroundColor: '#F0FDFA',
+    borderWidth: 1,
+    borderColor: '#CCFBF1',
     justifyContent: 'center',
     alignItems: 'center',
     width: 36,
     height: 36,
   },
   hamburgerIcon: {
-    color: '#FFFFFF',
-    fontSize: 20,
+    color: '#063B36',
+    fontSize: 18,
     fontWeight: 'bold',
   },
   headerTitleBox: {
@@ -5594,20 +5951,21 @@ const styles = StyleSheet.create({
     fontWeight: 'bold',
   },
   headerSub: {
-    color: '#B2DFDB',
+    color: '#00796B',
     fontSize: 11,
+    fontWeight: '600',
     marginTop: 1,
   },
   statusBadge: {
     paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 12,
+    paddingVertical: 5,
+    borderRadius: 14,
   },
   badgeActive: {
     backgroundColor: '#16A34A',
   },
   badgeInactive: {
-    backgroundColor: '#475569',
+    backgroundColor: '#E2E8F0',
   },
   badgeText: {
     color: '#FFFFFF',
@@ -5619,16 +5977,16 @@ const styles = StyleSheet.create({
   },
   bottomNav: {
     flexDirection: 'row',
-    backgroundColor: '#063B36',
+    backgroundColor: '#FFFFFF',
     borderTopWidth: 1,
-    borderTopColor: '#1E3A8A',
+    borderTopColor: '#D5ECE8',
     paddingTop: 6,
     paddingBottom: 8,
     elevation: 10,
-    shadowColor: '#000',
+    shadowColor: '#063B36',
     shadowOffset: { width: 0, height: -3 },
-    shadowOpacity: 0.15,
-    shadowRadius: 5,
+    shadowOpacity: 0.08,
+    shadowRadius: 8,
   },
   bottomNavItem: {
     flex: 1,
@@ -5644,7 +6002,7 @@ const styles = StyleSheet.create({
     marginBottom: 2,
   },
   bottomIconPillActive: {
-    backgroundColor: 'rgba(2, 132, 199, 0.28)',
+    backgroundColor: '#E6F7F5',
   },
   bottomNavIcon: {
     fontSize: 18,
@@ -5652,10 +6010,10 @@ const styles = StyleSheet.create({
   bottomNavLabel: {
     fontSize: 10,
     fontWeight: '600',
-    color: '#94A3B8',
+    color: '#64748B',
   },
   bottomNavLabelActive: {
-    color: '#FF8A3D',
+    color: '#009788',
     fontWeight: 'bold',
   },
   drawerOverlay: {
@@ -5685,10 +6043,12 @@ const styles = StyleSheet.create({
     paddingBottom: 40,
   },
   drawerProfileCard: {
-    backgroundColor: '#063B36',
-    paddingTop: 48,
+    backgroundColor: '#FFFFFF',
+    paddingTop: 44,
     paddingHorizontal: 18,
-    paddingBottom: 20,
+    paddingBottom: 18,
+    borderBottomWidth: 1,
+    borderBottomColor: '#D5ECE8',
   },
   drawerProfileTop: {
     flexDirection: 'row',
@@ -5700,14 +6060,14 @@ const styles = StyleSheet.create({
     width: 48,
     height: 48,
     borderRadius: 24,
-    backgroundColor: '#F26500',
+    backgroundColor: '#E6F7F5',
     justifyContent: 'center',
     alignItems: 'center',
     borderWidth: 2,
-    borderColor: '#FF8A3D',
+    borderColor: '#009788',
   },
   drawerAvatarText: {
-    color: '#FFFFFF',
+    color: '#063B36',
     fontSize: 18,
     fontWeight: 'bold',
   },
@@ -5715,27 +6075,30 @@ const styles = StyleSheet.create({
     width: 32,
     height: 32,
     borderRadius: 16,
-    backgroundColor: 'rgba(255, 255, 255, 0.15)',
+    backgroundColor: '#F0FDFA',
+    borderWidth: 1,
+    borderColor: '#CCFBF1',
     justifyContent: 'center',
     alignItems: 'center',
   },
   drawerCloseIcon: {
-    color: '#FFFFFF',
+    color: '#063B36',
     fontSize: 16,
     fontWeight: 'bold',
   },
   drawerName: {
-    color: '#FFFFFF',
+    color: '#063B36',
     fontSize: 18,
     fontWeight: 'bold',
   },
   drawerRole: {
-    color: '#B2DFDB',
+    color: '#00796B',
     fontSize: 12,
+    fontWeight: '700',
     marginTop: 2,
   },
   drawerTerritory: {
-    color: '#CBD5E1',
+    color: '#64748B',
     fontSize: 11,
     marginTop: 4,
   },
@@ -5899,9 +6262,9 @@ const styles = StyleSheet.create({
   },
   drawerSupportBtn: {
     width: '100%',
-    backgroundColor: '#063B36',
-    paddingVertical: 10,
-    borderRadius: 8,
+    backgroundColor: '#009788',
+    paddingVertical: 11,
+    borderRadius: 10,
     alignItems: 'center',
   },
   drawerSupportText: {
@@ -6016,8 +6379,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   vehicleBtnActive: {
-    backgroundColor: '#063B36',
-    borderColor: '#063B36',
+    backgroundColor: '#009788',
+    borderColor: '#009788',
   },
   vehicleBtnTitle: {
     fontSize: 12,
@@ -6357,23 +6720,29 @@ const styles = StyleSheet.create({
   profileCard: {
     backgroundColor: '#FFFFFF',
     borderWidth: 1,
-    borderColor: '#E2E8F0',
-    borderRadius: 12,
+    borderColor: '#D5ECE8',
+    borderRadius: 16,
     padding: 20,
     alignItems: 'center',
     marginBottom: 16,
+    shadowColor: '#063B36',
+    shadowOpacity: 0.05,
+    shadowRadius: 10,
+    elevation: 2,
   },
   profileAvatar: {
     width: 68,
     height: 68,
     borderRadius: 34,
-    backgroundColor: '#063B36',
+    backgroundColor: '#E6F7F5',
+    borderWidth: 2,
+    borderColor: '#009788',
     justifyContent: 'center',
     alignItems: 'center',
     marginBottom: 10,
   },
   profileAvatarText: {
-    color: '#FFFFFF',
+    color: '#063B36',
     fontSize: 22,
     fontWeight: 'bold',
   },
@@ -6401,10 +6770,14 @@ const styles = StyleSheet.create({
   profileSection: {
     backgroundColor: '#FFFFFF',
     borderWidth: 1,
-    borderColor: '#E2E8F0',
-    borderRadius: 10,
+    borderColor: '#D5ECE8',
+    borderRadius: 16,
     padding: 14,
     marginBottom: 14,
+    shadowColor: '#063B36',
+    shadowOpacity: 0.04,
+    shadowRadius: 8,
+    elevation: 2,
   },
   profileSectionHeader: {
     fontSize: 13,
@@ -6436,17 +6809,19 @@ const styles = StyleSheet.create({
     marginTop: 3,
   },
   profileAllowanceCard: {
-    backgroundColor: '#063B36',
-    borderRadius: 8,
+    backgroundColor: '#F0FDFA',
+    borderWidth: 1,
+    borderColor: '#99F6E4',
+    borderRadius: 12,
     padding: 12,
   },
   profileAllowanceLabel: {
-    color: '#B2DFDB',
+    color: '#00796B',
     fontSize: 10,
     fontWeight: 'bold',
   },
   profileAllowanceVal: {
-    color: '#FFFFFF',
+    color: '#063B36',
     fontSize: 18,
     fontWeight: 'bold',
     marginTop: 2,
@@ -6505,8 +6880,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   catBtnActive: {
-    backgroundColor: '#063B36',
-    borderColor: '#063B36',
+    backgroundColor: '#009788',
+    borderColor: '#009788',
   },
   catBtnText: {
     fontSize: 10,
@@ -6569,14 +6944,19 @@ const styles = StyleSheet.create({
     fontWeight: 'bold',
     color: '#FFFFFF',
   },
-  // Live Timer & Attendance Photo Styles
+  // Live Timer & Attendance Photo Styles (Light Theme)
   liveTimerCard: {
-    backgroundColor: '#063B36',
-    borderRadius: 10,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
     padding: 16,
     marginBottom: 14,
     borderWidth: 1.5,
-    borderColor: '#3B82F6',
+    borderColor: '#009788',
+    shadowColor: '#063B36',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.08,
+    shadowRadius: 14,
+    elevation: 4,
   },
   liveTimerRow: {
     flexDirection: 'row',
@@ -6584,20 +6964,20 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   liveTimerLabel: {
-    color: '#B2DFDB',
+    color: '#00796B',
     fontSize: 11,
     fontWeight: 'bold',
     letterSpacing: 0.5,
   },
   liveTimerValue: {
-    color: '#FFFFFF',
+    color: '#063B36',
     fontSize: 28,
     fontWeight: 'bold',
     fontFamily: 'monospace',
     marginTop: 2,
   },
   liveTimerSub: {
-    color: '#CBD5E1',
+    color: '#475569',
     fontSize: 11,
     marginTop: 2,
   },
@@ -6605,7 +6985,7 @@ const styles = StyleSheet.create({
     width: 24,
     height: 24,
     borderRadius: 12,
-    backgroundColor: 'rgba(34, 197, 94, 0.25)',
+    backgroundColor: 'rgba(34, 197, 94, 0.20)',
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -6618,8 +6998,10 @@ const styles = StyleSheet.create({
   liveTimerPhotoRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(255, 255, 255, 0.08)',
-    borderRadius: 8,
+    backgroundColor: '#F0FDFA',
+    borderWidth: 1,
+    borderColor: '#CCFBF1',
+    borderRadius: 10,
     padding: 8,
     marginTop: 12,
   },
@@ -6629,12 +7011,12 @@ const styles = StyleSheet.create({
     borderRadius: 6,
   },
   liveTimerPhotoLabel: {
-    color: '#86EFAC',
+    color: '#065F46',
     fontSize: 11,
     fontWeight: 'bold',
   },
   liveTimerPhotoSub: {
-    color: '#CBD5E1',
+    color: '#475569',
     fontSize: 10,
     marginTop: 1,
   },
@@ -6812,7 +7194,7 @@ const styles = StyleSheet.create({
     borderRadius: 6,
   },
   viewModeBtnActive: {
-    backgroundColor: '#063B36',
+    backgroundColor: '#009788',
   },
   viewModeText: {
     fontSize: 10,
@@ -7376,36 +7758,42 @@ const styles = StyleSheet.create({
     color: '#00796B',
   },
 
-  // Today's Assigned Schools Tab
+  // Today's Assigned Schools Tab (Light Theme)
   todaySchoolsHeaderCard: {
-    backgroundColor: '#063B36',
+    backgroundColor: '#FFFFFF',
     padding: 14,
-    borderRadius: 12,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#D5ECE8',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     marginBottom: 12,
+    shadowColor: '#063B36',
+    shadowOpacity: 0.05,
+    shadowRadius: 8,
+    elevation: 2,
   },
   todayRouteTitle: {
-    color: '#FFFFFF',
+    color: '#063B36',
     fontSize: 16,
     fontWeight: 'bold',
   },
   todayRouteSub: {
-    color: '#94A3B8',
+    color: '#00796B',
     fontSize: 11,
     marginTop: 2,
   },
   todayLiveRoutePill: {
-    backgroundColor: 'rgba(34, 197, 94, 0.2)',
+    backgroundColor: '#ECFDF5',
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: '#22C55E',
+    borderColor: '#A7F3D0',
   },
   todayLiveRoutePillText: {
-    color: '#4ADE80',
+    color: '#059669',
     fontSize: 10,
     fontWeight: 'bold',
     letterSpacing: 0.5,
@@ -7931,10 +8319,10 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   weeklyPlanBannerBtn: {
-    backgroundColor: '#063B36',
-    paddingHorizontal: 10,
-    paddingVertical: 7,
-    borderRadius: 8,
+    backgroundColor: '#009788',
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 10,
     marginLeft: 8,
   },
   weeklyPlanBannerBtnText: {
@@ -7958,7 +8346,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   wpNewBtnActive: {
-    backgroundColor: '#063B36',
+    backgroundColor: '#009788',
   },
   wpNewBtnText: {
     color: '#FFFFFF',
@@ -7988,8 +8376,8 @@ const styles = StyleSheet.create({
     minWidth: 165,
   },
   wpPlanTabActive: {
-    backgroundColor: '#063B36',
-    borderColor: '#063B36',
+    backgroundColor: '#009788',
+    borderColor: '#009788',
   },
   wpPlanTabWeek: {
     fontSize: 11,
@@ -8283,8 +8671,8 @@ const styles = StyleSheet.create({
     borderRadius: 8,
   },
   wpPerDayAddToggleBtnActive: {
-    backgroundColor: '#063B36',
-    borderColor: '#063B36',
+    backgroundColor: '#009788',
+    borderColor: '#009788',
   },
   wpPerDayAddToggleText: {
     fontSize: 11,

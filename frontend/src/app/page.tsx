@@ -29,7 +29,14 @@ import {
   RefreshCw,
   Phone,
   UserCheck,
-  UserX
+  UserX,
+  Eye,
+  EyeOff,
+  Lock,
+  Mail,
+  ArrowRight,
+  Sparkles,
+  ShieldCheck
 } from 'lucide-react';
 
 // Dynamic import for Leaflet map component to prevent SSR window reference error
@@ -42,8 +49,10 @@ const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000';
 export default function DashboardPage() {
   // 3-Role Authentication State (Employee: Isravel | Manager: Karthik Rajan | Super Admin: Arun Prasad)
   const [currentUser, setCurrentUser] = useState<any | null>(null);
+  const [isAuthHydrated, setIsAuthHydrated] = useState(false);
   const [loginIdentifier, setLoginIdentifier] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
+  const [showLoginPassword, setShowLoginPassword] = useState(false);
   const [loginError, setLoginError] = useState('');
   const [isLoggingIn, setIsLoggingIn] = useState(false);
 
@@ -410,19 +419,24 @@ export default function DashboardPage() {
         resetUserDraftState();
         setCurrentUser(json.data);
         fetchSystemUsers();
-        if (json.data.role === 'MANAGER') {
+        const defaultTab: ActiveTab =
+          json.data.role === 'MANAGER'
+            ? 'MANAGER_PLANS'
+            : json.data.role === 'EMPLOYEE'
+            ? 'GOALS'
+            : 'DASHBOARD';
+        if (json.data.role === 'MANAGER' || json.data.role === 'EMPLOYEE') {
           setSelectedGoalEmployeeCode(json.data.employeeCode);
           fetchMonthlyGoals(json.data.employeeCode);
-          setActiveTab('MANAGER_PLANS');
-        } else if (json.data.role === 'EMPLOYEE') {
-          setSelectedGoalEmployeeCode(json.data.employeeCode);
-          fetchMonthlyGoals(json.data.employeeCode);
-          setActiveTab('GOALS');
         } else {
           setSelectedGoalEmployeeCode('EMP-101');
           fetchMonthlyGoals('EMP-101');
-          setActiveTab('DASHBOARD');
         }
+        setActiveTab(defaultTab);
+        try {
+          localStorage.setItem('techno_crm_user', JSON.stringify(json.data));
+          localStorage.setItem('techno_crm_active_tab', defaultTab);
+        } catch (_) {}
       } else {
         setLoginError(json.message || 'Invalid login credentials.');
       }
@@ -792,9 +806,11 @@ export default function DashboardPage() {
             rate: s.vehicle === 'CAR' ? '₹6.00/KM' : '₹4.00/KM',
             allowance: `₹${(s.allowance || 0).toFixed(2)}`,
             checkInPhoto: checkInImg,
+            startOdometerPhoto: s.startOdometerPhotoBase64 || null,
             checkInPhotoSize: s.startPhotoSizeKb ? `${s.startPhotoSizeKb} KB` : '43.2 KB',
             checkInFaceVerified: s.checkInFaceVerified ?? true,
             endPhoto: checkOutImg,
+            endOdometerPhoto: s.endOdometerPhotoBase64 || null,
             endPhotoSize: s.endPhotoSizeKb ? `${s.endPhotoSizeKb} KB` : '-',
             checkOutFaceVerified: s.checkOutFaceVerified ?? false,
             checkInLocation: s.allocatedLocation
@@ -1065,75 +1081,215 @@ export default function DashboardPage() {
     return true;
   });
 
+  // Restore login session & active page tab across browser reloads
+  useEffect(() => {
+    try {
+      const rawUser = localStorage.getItem('techno_crm_user');
+      const savedTab = localStorage.getItem('techno_crm_active_tab') as ActiveTab | null;
+      if (rawUser) {
+        const parsed = JSON.parse(rawUser);
+        if (parsed && parsed.employeeCode) {
+          setCurrentUser(parsed);
+          fetchSystemUsers();
+          const goalCode = parsed.role === 'SUPER_ADMIN' ? 'EMP-101' : parsed.employeeCode;
+          setSelectedGoalEmployeeCode(goalCode);
+          fetchMonthlyGoals(goalCode);
+          if (savedTab) {
+            setActiveTab(savedTab);
+          } else {
+            setActiveTab(
+              parsed.role === 'MANAGER' ? 'MANAGER_PLANS' : parsed.role === 'EMPLOYEE' ? 'GOALS' : 'DASHBOARD'
+            );
+          }
+        }
+      }
+    } catch (_) {}
+    setIsAuthHydrated(true);
+  }, []);
+
+  useEffect(() => {
+    if (!isAuthHydrated || !currentUser) return;
+    try {
+      localStorage.setItem('techno_crm_active_tab', activeTab);
+    } catch (_) {}
+  }, [activeTab, currentUser, isAuthHydrated]);
+
+  if (!isAuthHydrated) {
+    return (
+      <div className="min-h-screen bg-gradient-to-br from-[#F4FAF9] via-white to-[#EEF7F6] flex flex-col items-center justify-center gap-4 p-6">
+        <img
+          src="/images/text_format_logo.png"
+          alt="Techno School"
+          className="h-12 object-contain animate-pulse mix-blend-multiply"
+        />
+        <div className="flex items-center gap-2 text-xs font-bold text-[#00796B] tracking-wider uppercase">
+          <span className="w-2.5 h-2.5 rounded-full bg-[#009788] animate-ping" />
+          Loading Techno School CRM...
+        </div>
+      </div>
+    );
+  }
+
   if (!currentUser) {
     return (
-      <div className="min-h-screen w-full bg-[#063B36] flex items-center justify-center p-4">
-        <div className="bg-white rounded-2xl shadow-2xl border border-teal-200 max-w-md w-full overflow-hidden">
-          <div className="p-6 bg-[#F5F8F7] border-b border-teal-100 text-center">
-            <img
-              src="/images/text_format_logo.png"
-              alt="Techno School — Education Redefined"
-              className="h-12 mx-auto object-contain mb-2"
-            />
-            <p className="text-xs font-bold text-[#00796B] uppercase tracking-wider">
-              3-Role Workforce &amp; Command Portal
-            </p>
-          </div>
-          <form onSubmit={handleLogin} className="p-6 space-y-4">
-            <div>
-              <label className="block text-xs font-bold text-slate-600 uppercase mb-1">Email or Employee Code</label>
-              <input
-                type="text"
-                value={loginIdentifier}
-                onChange={(e) => setLoginIdentifier(e.target.value)}
-                placeholder="Enter email or employee code"
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#009788]"
-                required
+      <div className="relative min-h-screen w-full overflow-hidden bg-gradient-to-br from-[#F3FAF9] via-[#FFFFFF] to-[#FFF7F0] flex items-center justify-center p-4 sm:p-8">
+        {/* Ambient Light-Theme Brand Orbs */}
+        <div className="pointer-events-none absolute -top-28 -left-24 w-96 h-96 rounded-full bg-[#009788]/12 blur-3xl animate-login-float" />
+        <div className="pointer-events-none absolute -bottom-28 -right-24 w-[28rem] h-[28rem] rounded-full bg-[#F26500]/10 blur-3xl animate-login-float-rev" />
+        <div
+          className="pointer-events-none absolute inset-0 opacity-[0.35]"
+          style={{
+            backgroundImage: 'radial-gradient(#99D5CE 1px, transparent 1px)',
+            backgroundSize: '24px 24px',
+          }}
+        />
+
+        <div className="relative z-10 w-full max-w-5xl grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+          {/* Left Brand Showcase Panel */}
+          <div className="lg:col-span-6 space-y-6 text-center lg:text-left animate-login-fade-up px-2">
+            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/90 border border-teal-200/80 shadow-xs text-[11px] font-extrabold text-[#063B36] tracking-wider uppercase">
+              <Sparkles className="w-3.5 h-3.5 text-[#F26500]" />
+              Techno School • Field Force CRM
+            </div>
+
+            <div className="py-1 inline-block">
+              <img
+                src="/images/text_format_logo.png"
+                alt="Techno School — Education Redefined"
+                className="h-14 sm:h-16 object-contain mx-auto lg:mx-0 mix-blend-multiply"
               />
             </div>
 
-            <div>
-              <label className="block text-xs font-bold text-slate-600 uppercase mb-1">Password</label>
-              <input
-                type="password"
-                value={loginPassword}
-                onChange={(e) => setLoginPassword(e.target.value)}
-                placeholder="Enter password"
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#009788]"
-                required
-              />
+            <div className="space-y-2.5">
+              <h1 className="text-3xl sm:text-4xl font-black text-[#063B36] tracking-tight leading-tight">
+                Smart Field Operations,{' '}
+                <span className="text-[#009788]">Unified in Real Time.</span>
+              </h1>
+              <p className="text-sm text-slate-600 max-w-md mx-auto lg:mx-0 leading-relaxed">
+                Sign in to manage daily attendance, 200m school check-ins, live odometer tracking, and goal approvals across Employee, Manager, and Super Admin roles.
+              </p>
             </div>
 
-            {loginError && (
-              <div className="bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold px-3 py-2 rounded-lg">
-                ❌ {loginError}
+            <div className="hidden sm:grid grid-cols-3 gap-3 pt-2">
+              <div className="bg-white/90 border border-teal-100 rounded-2xl p-3.5 shadow-xs">
+                <MapPin className="w-4 h-4 text-[#009788] mb-1.5" />
+                <p className="text-xs font-extrabold text-[#063B36]">Live Radar</p>
+                <p className="text-[11px] text-slate-500 mt-0.5">200m school geofence</p>
               </div>
-            )}
+              <div className="bg-white/90 border border-teal-100 rounded-2xl p-3.5 shadow-xs">
+                <Clock className="w-4 h-4 text-[#F26500] mb-1.5" />
+                <p className="text-xs font-extrabold text-[#063B36]">Real Odometer</p>
+                <p className="text-[11px] text-slate-500 mt-0.5">Photo &amp; KM verified</p>
+              </div>
+              <div className="bg-white/90 border border-teal-100 rounded-2xl p-3.5 shadow-xs">
+                <ShieldCheck className="w-4 h-4 text-[#009788] mb-1.5" />
+                <p className="text-xs font-extrabold text-[#063B36]">3-Role Sync</p>
+                <p className="text-[11px] text-slate-500 mt-0.5">Instant cloud approvals</p>
+              </div>
+            </div>
+          </div>
 
-            <button
-              type="submit"
-              disabled={isLoggingIn}
-              className="w-full bg-[#009788] hover:bg-[#00796B] text-white font-bold py-2.5 rounded-lg text-sm transition shadow-sm disabled:opacity-50"
-            >
-              {isLoggingIn ? 'Signing In...' : '🚀 Sign In to Techno School'}
-            </button>
-          </form>
+          {/* Right Sign-In Card */}
+          <div className="lg:col-span-6 flex justify-center lg:justify-end animate-login-fade-up-delay">
+            <div className="w-full max-w-md bg-white/95 backdrop-blur-xl rounded-3xl shadow-[0_24px_60px_-15px_rgba(6,59,54,0.16)] border border-teal-100/90 overflow-hidden">
+              <div className="h-1.5 w-full bg-gradient-to-r from-[#009788] via-[#063B36] to-[#F26500]" />
+
+              <div className="p-7 sm:p-8">
+                <div className="flex items-center justify-between mb-6">
+                  <div>
+                    <h2 className="text-2xl font-black text-[#063B36] tracking-tight">Welcome Back</h2>
+                    <p className="text-xs font-medium text-slate-500 mt-1">
+                      Enter your workforce credentials to continue
+                    </p>
+                  </div>
+                  <div className="w-11 h-11 rounded-2xl bg-[#F0FDFA] border border-teal-200 flex items-center justify-center shrink-0">
+                    <ShieldCheck className="w-5 h-5 text-[#009788]" />
+                  </div>
+                </div>
+
+                <form onSubmit={handleLogin} className="space-y-4">
+                  <div>
+                    <label className="block text-[11px] font-extrabold text-slate-600 uppercase tracking-wider mb-1.5">
+                      Email or Employee Code
+                    </label>
+                    <div className="relative">
+                      <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <input
+                        type="text"
+                        value={loginIdentifier}
+                        onChange={(e) => setLoginIdentifier(e.target.value)}
+                        placeholder="Enter email or employee code"
+                        className="w-full pl-10 pr-4 py-3 bg-[#F8FBFA] border border-slate-200 rounded-xl text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:border-[#009788] focus:ring-4 focus:ring-[#009788]/15 transition"
+                        required
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-extrabold text-slate-600 uppercase tracking-wider mb-1.5">
+                      Password
+                    </label>
+                    <div className="relative">
+                      <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <input
+                        type={showLoginPassword ? 'text' : 'password'}
+                        value={loginPassword}
+                        onChange={(e) => setLoginPassword(e.target.value)}
+                        placeholder="Enter password"
+                        className="w-full pl-10 pr-11 py-3 bg-[#F8FBFA] border border-slate-200 rounded-xl text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:border-[#009788] focus:ring-4 focus:ring-[#009788]/15 transition"
+                        required
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowLoginPassword((prev) => !prev)}
+                        className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-[#063B36] transition"
+                        aria-label={showLoginPassword ? 'Hide password' : 'Show password'}
+                      >
+                        {showLoginPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      </button>
+                    </div>
+                  </div>
+
+                  {loginError && (
+                    <div className="bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold px-3.5 py-2.5 rounded-xl">
+                      ❌ {loginError}
+                    </div>
+                  )}
+
+                  <button
+                    type="submit"
+                    disabled={isLoggingIn}
+                    className="w-full mt-2 bg-gradient-to-r from-[#009788] to-[#063B36] hover:from-[#00796B] hover:to-[#042A26] text-white font-extrabold py-3.5 rounded-xl text-sm transition-all duration-200 shadow-lg shadow-teal-900/15 hover:shadow-xl hover:-translate-y-0.5 active:translate-y-0 flex items-center justify-center gap-2 disabled:opacity-50 disabled:hover:translate-y-0"
+                  >
+                    <span>{isLoggingIn ? 'Signing In...' : 'Sign In to Techno School'}</span>
+                    {!isLoggingIn && <ArrowRight className="w-4 h-4" />}
+                  </button>
+                </form>
+
+                <div className="mt-6 pt-4 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-400 font-semibold">
+                  <span>🔒 Encrypted Session</span>
+                  <span>Employee • Manager • Admin</span>
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
     );
   }
 
   return (
-    <div className="flex h-screen w-full bg-[#F5F8F7] overflow-hidden">
-      {/* Sidebar Navigation — Official Techno School Deep Teal */}
-      <aside className="w-64 bg-white text-slate-800 border-r border-slate-200 flex flex-col justify-between shrink-0 shadow-sm select-none">
+    <div className="flex h-screen w-full bg-[#F4FAF9] overflow-hidden">
+      {/* Sidebar Navigation — Light-Theme Official Techno School */}
+      <aside className="w-64 bg-white/95 backdrop-blur-md text-slate-800 border-r border-teal-100 flex flex-col justify-between shrink-0 shadow-[4px_0_24px_-12px_rgba(6,59,54,0.08)] select-none">
         <div>
-          <div className="p-4 border-b border-slate-200 bg-white">
-            <div className="bg-white rounded-xl p-2">
+          <div className="h-1 w-full bg-gradient-to-r from-[#009788] via-[#063B36] to-[#F26500]" />
+          <div className="p-4 border-b border-teal-100/80 bg-white">
+            <div className="py-1">
               <img
                 src="/images/text_format_logo.png"
                 alt="Techno School — Education Redefined"
-                className="w-full h-9 object-contain"
+                className="w-full h-9 object-contain mix-blend-multiply"
               />
             </div>
             <div className="flex items-center justify-between mt-2.5 px-1">
@@ -1319,7 +1475,7 @@ export default function DashboardPage() {
       {/* Main Content Area */}
       <main className="flex-1 flex flex-col h-screen overflow-hidden">
         {/* Top Header Bar */}
-        <header className="h-16 bg-white border-b border-slate-200 flex items-center justify-between px-5 shrink-0 z-30 relative gap-3">
+        <header className="h-16 bg-white/90 backdrop-blur-md border-b border-teal-100 flex items-center justify-between px-5 shrink-0 z-30 relative gap-3 shadow-[0_2px_12px_-6px_rgba(6,59,54,0.08)]">
           <div className="flex items-center gap-2.5 min-w-0">
             <h2 className="text-base lg:text-lg font-bold text-[#063B36] truncate">
               {activeTab === 'DASHBOARD' && 'Executive Live Dashboard (Real-Time Data)'}
@@ -1343,11 +1499,11 @@ export default function DashboardPage() {
               title="Toggle 5-second live auto-refresh"
               className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold border transition whitespace-nowrap shrink-0 ${
                 isLiveSyncEnabled
-                  ? 'bg-[#063B36] text-white border-[#063B36]'
+                  ? 'bg-emerald-50 text-[#063B36] border-emerald-200'
                   : 'bg-slate-100 text-slate-600 border-slate-300'
               }`}
             >
-              <span className={`w-2 h-2 rounded-full ${isLiveSyncEnabled ? 'bg-[#F26500] animate-ping' : 'bg-slate-400'}`}></span>
+              <span className={`w-2 h-2 rounded-full ${isLiveSyncEnabled ? 'bg-[#009788] animate-ping' : 'bg-slate-400'}`}></span>
               {isLiveSyncEnabled ? `LIVE • ${lastSyncedAt}` : 'PAUSED'}
             </button>
             {activeTab !== 'FRAUD' && alerts.length > 0 && (
@@ -1373,7 +1529,14 @@ export default function DashboardPage() {
               />
             </div>
             <button
-              onClick={() => { resetUserDraftState(); setCurrentUser(null); }}
+              onClick={() => {
+                try {
+                  localStorage.removeItem('techno_crm_user');
+                  localStorage.removeItem('techno_crm_active_tab');
+                } catch (_) {}
+                resetUserDraftState();
+                setCurrentUser(null);
+              }}
               className="px-3 py-1.5 bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white border border-rose-200 rounded-lg text-xs font-bold transition whitespace-nowrap"
             >
               Logout
@@ -1387,9 +1550,11 @@ export default function DashboardPage() {
         {activeTab === 'DASHBOARD' && (
           <div className="flex-1 p-6 overflow-y-auto bg-[#F5F8F7] space-y-6">
             {(() => {
-              const activeShiftsCount = shifts.filter((s: any) => s.status === 'ACTIVE' || s.checkOut === 'In Progress').length;
-              const completedShiftsCount = shifts.filter((s: any) => s.status === 'APPROVED' || (s.checkOut && s.checkOut !== 'In Progress' && s.checkOut !== '-')).length;
-              const totalFuelToday = shifts.reduce((acc: number, s: any) => acc + (parseFloat(String(s.allowance || '0').replace(/[^0-9.]/g, '')) || 0), 0);
+              const todayIso = getLocalTodayIso();
+              const todayShifts = shifts.filter((s: any) => s.date === todayIso);
+              const activeShiftsCount = todayShifts.filter((s: any) => s.status === 'ACTIVE' || s.checkOut === 'In Progress').length;
+              const completedShiftsCount = todayShifts.filter((s: any) => s.status === 'APPROVED' || (s.checkOut && s.checkOut !== 'In Progress' && s.checkOut !== '-')).length;
+              const totalFuelToday = todayShifts.reduce((acc: number, s: any) => acc + (parseFloat(String(s.allowance || '0').replace(/[^0-9.]/g, '')) || 0), 0);
               const mgrPendingCount = weeklyPlans.filter((p) => p.status === 'PENDING_MANAGER_APPROVAL').length;
               const adminPendingCount = weeklyPlans.filter((p) => p.status === 'PENDING_SUPER_ADMIN_APPROVAL').length;
               const leavePendingCount = leaveRequests.filter((l) => l.status === 'PENDING').length;
@@ -1402,19 +1567,19 @@ export default function DashboardPage() {
               return (
                 <>
                   {/* Top Live Executive KPI Row */}
-                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-                    <div className="bg-white p-5 rounded-xl border border-teal-100 shadow-xs">
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 ui-tab-enter">
+                    <div className="bg-white p-5 rounded-2xl border border-teal-100/90 shadow-sm ui-card-hover">
                       <div className="flex items-center justify-between">
                         <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Live Field Shifts</span>
                         <span className="bg-teal-50 text-[#00796B] text-[10px] font-bold px-2 py-0.5 rounded-full">LIVE DB</span>
                       </div>
                       <p className="text-2xl font-bold text-[#063B36] mt-1.5">
-                        {shifts.length} Logged <span className="text-sm font-semibold text-[#009788]">({activeShiftsCount} Active)</span>
+                        {todayShifts.length} Logged <span className="text-sm font-semibold text-[#009788]">({activeShiftsCount} Active)</span>
                       </p>
                       <p className="text-xs text-slate-400 mt-1">{completedShiftsCount} shifts completed with check-out selfie</p>
                     </div>
 
-                    <div className="bg-white p-5 rounded-xl border border-teal-100 shadow-xs">
+                    <div className="bg-white p-5 rounded-2xl border border-teal-100/90 shadow-sm ui-card-hover">
                       <div className="flex items-center justify-between">
                         <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Pending Approvals</span>
                         <span className="bg-orange-50 text-[#F26500] text-[10px] font-bold px-2 py-0.5 rounded-full">ACTION</span>
@@ -1427,7 +1592,7 @@ export default function DashboardPage() {
                       </p>
                     </div>
 
-                    <div className="bg-white p-5 rounded-xl border border-teal-100 shadow-xs">
+                    <div className="bg-white p-5 rounded-2xl border border-teal-100/90 shadow-sm ui-card-hover">
                       <div className="flex items-center justify-between">
                         <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">School Visits Logged</span>
                         <span className="bg-teal-50 text-[#00796B] text-[10px] font-bold px-2 py-0.5 rounded-full">VERIFIED</span>
@@ -1438,7 +1603,7 @@ export default function DashboardPage() {
                       <p className="text-xs text-slate-400 mt-1">Across {schoolDirectory.length} mapped schools</p>
                     </div>
 
-                    <div className="bg-white p-5 rounded-xl border border-teal-100 shadow-xs">
+                    <div className="bg-white p-5 rounded-2xl border border-teal-100/90 shadow-sm ui-card-hover">
                       <div className="flex items-center justify-between">
                         <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Live Fuel Allowance</span>
                         <span className="bg-emerald-50 text-emerald-700 text-[10px] font-bold px-2 py-0.5 rounded-full">AUTO KM</span>
@@ -1469,7 +1634,7 @@ export default function DashboardPage() {
 
                     <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3.5 p-5">
                       {teamMembers.slice(0, 8).map((tm) => {
-                        const repShift = shifts.find((s: any) => s.code === tm.code || s.rep === tm.name);
+                        const repShift = todayShifts.find((s: any) => s.code === tm.code || s.rep === tm.name);
                         const repPlan = weeklyPlans.find((p) => p.employeeCode === tm.code || p.repName === tm.name);
                         const plannedCount = repPlan
                           ? (repPlan.plannedDays || []).reduce((acc: number, d: any) => acc + (d.schools?.length || 0), 0)
@@ -4492,6 +4657,40 @@ export default function DashboardPage() {
                 );
               })()}
 
+              {/* Start & End Odometer Meter Photos */}
+              {(auditModalShift.startOdometerPhoto || auditModalShift.endOdometerPhoto) && (
+                <div className="px-6 pb-4 bg-slate-100/50 grid grid-cols-2 gap-6">
+                  <div className="bg-white rounded-xl border border-teal-200 p-4 shadow-xs">
+                    <p className="text-xs font-bold text-[#063B36] uppercase tracking-wider mb-2">
+                      📟 Start Odometer Meter Photo ({auditModalShift.startKm ?? '-'} KM)
+                    </p>
+                    {auditModalShift.startOdometerPhoto ? (
+                      <img
+                        src={auditModalShift.startOdometerPhoto}
+                        alt="Start Odometer Photo"
+                        className="w-full h-44 object-cover rounded-lg border border-teal-200"
+                      />
+                    ) : (
+                      <p className="text-xs text-slate-400 py-6 text-center">No start odometer photo</p>
+                    )}
+                  </div>
+                  <div className="bg-white rounded-xl border border-orange-200 p-4 shadow-xs">
+                    <p className="text-xs font-bold text-[#F26500] uppercase tracking-wider mb-2">
+                      📟 End Odometer Meter Photo ({auditModalShift.endKm ?? '-'} KM)
+                    </p>
+                    {auditModalShift.endOdometerPhoto ? (
+                      <img
+                        src={auditModalShift.endOdometerPhoto}
+                        alt="End Odometer Photo"
+                        className="w-full h-44 object-cover rounded-lg border border-orange-200"
+                      />
+                    ) : (
+                      <p className="text-xs text-slate-400 py-6 text-center">Pending check-out odometer photo</p>
+                    )}
+                  </div>
+                </div>
+              )}
+
               {/* Modal Actions */}
               <div className="p-4 border-t border-slate-200 flex items-center justify-between bg-white">
                 <div className="text-xs text-slate-500 flex items-center gap-1.5">
@@ -4583,7 +4782,8 @@ export default function DashboardPage() {
           <div className="fixed inset-0 z-[9990] bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
             <div className="bg-white rounded-2xl shadow-2xl border border-teal-200 max-w-5xl w-full overflow-hidden flex flex-col max-h-[92vh]">
               {(() => {
-                const repShift = shifts.find((s: any) => s.code === selectedTeamMember.code || s.rep === selectedTeamMember.name);
+                const todayIso = getLocalTodayIso();
+                const repShift = shifts.find((s: any) => (s.code === selectedTeamMember.code || s.rep === selectedTeamMember.name) && s.date === todayIso);
                 const repPlans = weeklyPlans.filter((p) => p.employeeCode === selectedTeamMember.code || p.repName === selectedTeamMember.name);
                 const latestPlan = repPlans[0];
 

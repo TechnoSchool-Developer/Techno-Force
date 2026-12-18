@@ -220,6 +220,7 @@ router.post('/check-in', uploadMiddleware.single('photo'), async (req: Request, 
       });
     }
 
+    let finalStartOdoBase64: string | undefined = undefined;
     if (startOdometerPhotoBase64) {
       const cleanOdoB64 = String(startOdometerPhotoBase64).replace(/^data:image\/\w+;base64,/, '');
       const odoBuffer = Buffer.from(cleanOdoB64, 'base64');
@@ -231,6 +232,8 @@ router.post('/check-in', uploadMiddleware.single('photo'), async (req: Request, 
           message: odoCheck.message,
         });
       }
+      const compressedOdo = await compressImageTo50Kb(odoBuffer, 'odometer', `start_odo_${employeeCode || 'rep'}`);
+      finalStartOdoBase64 = compressedOdo.base64Data;
     }
 
     // Duty Check-In is allowed from anywhere (School Check-In enforces strict 200m geofence)
@@ -281,6 +284,7 @@ router.post('/check-in', uploadMiddleware.single('photo'), async (req: Request, 
       startKm: parsedStartKm,
       startPhotoUrl: finalPhotoUrl || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=500&auto=format&fit=crop&q=80',
       startPhotoBase64: finalBase64,
+      startOdometerPhotoBase64: finalStartOdoBase64,
       startPhotoSizeKb: photoSizeKb,
       checkInFaceVerified: true,
       checkInLocation: {
@@ -334,7 +338,7 @@ router.post('/check-out', uploadMiddleware.single('photo'), async (req: Request,
       });
     }
 
-    const { shiftId, endKm, endPhotoUrl, imageBase64, endOdometerPhotoBase64, duration } = req.body;
+    const { shiftId, endKm, endPhotoUrl, imageBase64, endOdometerPhotoBase64, duration, latitude, longitude } = req.body;
 
     let shift: any = null;
     if (shiftId) {
@@ -400,6 +404,7 @@ router.post('/check-out', uploadMiddleware.single('photo'), async (req: Request,
       });
     }
 
+    let finalEndOdoBase64: string | undefined = undefined;
     if (endOdometerPhotoBase64) {
       const cleanOdoB64 = String(endOdometerPhotoBase64).replace(/^data:image\/\w+;base64,/, '');
       const odoBuffer = Buffer.from(cleanOdoB64, 'base64');
@@ -411,6 +416,8 @@ router.post('/check-out', uploadMiddleware.single('photo'), async (req: Request,
           message: odoCheck.message,
         });
       }
+      const compressedOdo = await compressImageTo50Kb(odoBuffer, 'odometer', `end_odo_${shift.employeeCode || 'rep'}`);
+      finalEndOdoBase64 = compressedOdo.base64Data;
     }
 
     const end = parsedEnd;
@@ -468,6 +475,16 @@ router.post('/check-out', uploadMiddleware.single('photo'), async (req: Request,
     shift.endPhotoUrl = finalEndPhotoUrl || 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=500&auto=format&fit=crop&q=80';
     if (finalEndBase64) {
       shift.endPhotoBase64 = finalEndBase64;
+    }
+    if (finalEndOdoBase64) {
+      shift.endOdometerPhotoBase64 = finalEndOdoBase64;
+    }
+    if (!isNaN(parseFloat(latitude)) && !isNaN(parseFloat(longitude))) {
+      shift.checkOutLocation = {
+        latitude: parseFloat(latitude),
+        longitude: parseFloat(longitude),
+        address: 'Live GPS Check-Out',
+      };
     }
     shift.endPhotoSizeKb = endPhotoSizeKb;
     shift.checkOutFaceVerified = true;
@@ -2496,20 +2513,6 @@ router.post('/users', async (req: Request, res: Response) => {
 router.get('/goals', async (req: Request, res: Response) => {
   try {
     const { employeeCode } = req.query;
-    const count = await MonthlyGoalModel.countDocuments();
-    if (count === 0) {
-      await MonthlyGoalModel.create({
-        employeeCode: 'EMP-101',
-        repName: 'Isravel',
-        monthLabel: 'December 2026',
-        targetSchools: 80,
-        achievedSchools: 42,
-        targetOrdersConfirmed: 30,
-        achievedOrdersConfirmed: 16,
-        notes: 'December 2026 target: Visit 80 schools & confirm 30 school orders.',
-        updatedBy: 'Arun Prasad (Super Admin)',
-      });
-    }
     const filter: any = {};
     if (employeeCode) {
       const codeStr = String(employeeCode);
