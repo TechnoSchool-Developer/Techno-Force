@@ -1481,50 +1481,84 @@ export default function App() {
     }
   };
 
+  const [myAllSchoolVisits, setMyAllSchoolVisits] = useState([]);
+
   // Fetch Real Shifts & Travel Expenses from MongoDB
   const fetchRealShiftsAndExpenses = async () => {
     try {
-      const res = await callApiWithFallback(`/v1/mongo/shifts?employeeCode=${profile.empCode}`);
+      const [res, vRes] = await Promise.all([
+        callApiWithFallback(`/v1/mongo/shifts?employeeCode=${profile.empCode}`),
+        callApiWithFallback(`/v1/mongo/school-visits?employeeCode=${profile.empCode}`),
+      ]);
+      if (vRes?.ok && Array.isArray(vRes.data?.data)) {
+        setMyAllSchoolVisits(vRes.data.data);
+      }
       if (res.ok && Array.isArray(res.data?.data)) {
         const shifts = res.data.data;
         const todayIso = getLocalTodayIso();
-        setShiftHistory(
-          shifts.map((s) => ({
+        const toLocalIso = (raw) => {
+          if (!raw) return '';
+          const d = new Date(raw);
+          if (isNaN(d.getTime())) return normalizePlanDateToIso(raw);
+          return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+        };
+        const toTimeStr = (raw, fallback) => {
+          if (!raw) return fallback;
+          const d = new Date(raw);
+          if (isNaN(d.getTime())) return String(raw);
+          return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        };
+
+        const mappedShifts = shifts.map((s) => {
+          const shiftIso = toLocalIso(s.date || s.shiftDate || s.checkInTime || s.createdAt);
+          const inTime = toTimeStr(s.checkInTime, '-');
+          const outTime = s.checkOutTime ? toTimeStr(s.checkOutTime, '-') : (s.status === 'ACTIVE' ? 'In Progress' : '-');
+          const distNum = Number(s.traveledKm ?? s.distanceKm ?? 0);
+          return {
             id: s._id,
-            date: s.date,
-            checkInTime: s.checkInTime || '-',
-            checkOutTime: s.checkOutTime || '-',
+            date: shiftIso,
+            checkIn: inTime,
+            checkOut: outTime,
+            checkInTime: inTime,
+            checkOutTime: outTime,
+            duration: s.dutyTimer || (s.status === 'ACTIVE' ? 'Active' : 'Completed'),
             vehicle: s.vehicle || 'BIKE',
-            startKm: s.startKm || 0,
-            endKm: s.endKm || 0,
-            distanceKm: s.distanceKm || 0,
+            startKm: `${s.startKm || 0} KM`,
+            endKm: s.endKm ? `${s.endKm} KM` : (s.status === 'ACTIVE' ? 'In Progress' : '-'),
+            distanceKm: distNum,
+            traveled: `${distNum} KM`,
             allowance: s.allowance ? `₹${Number(s.allowance).toFixed(2)}` : '₹0.00',
+            geofence: 'Live GPS Verified',
             startPhotoUri: s.startPhotoBase64 || null,
             endPhotoUri: s.endPhotoBase64 || null,
             status: s.status || 'COMPLETED',
-          }))
-        );
+          };
+        });
+        setShiftHistory(mappedShifts);
 
-        const activeToday = shifts.find((s) => s.date === todayIso && s.status === 'ACTIVE');
+        const activeToday = shifts.find((s) => {
+          const sIso = toLocalIso(s.date || s.shiftDate || s.checkInTime || s.createdAt);
+          return sIso === todayIso && s.status === 'ACTIVE';
+        });
         if (activeToday) {
           setIsShiftActive(true);
           setCurrentShiftId(activeToday._id);
           setStartKm(String(activeToday.startKm || ''));
-          setCheckInTime(activeToday.checkInTime || '-');
+          setCheckInTime(toTimeStr(activeToday.checkInTime, '-'));
           setVehicle(activeToday.vehicle || 'BIKE');
         } else {
           setIsShiftActive(false);
           setCurrentShiftId(null);
         }
 
-        const realFuelExpenses = shifts
-          .filter((s) => Number(s.allowance) > 0 || Number(s.distanceKm) > 0)
+        const realFuelExpenses = mappedShifts
+          .filter((s) => Number(s.distanceKm) > 0)
           .map((s) => ({
-            id: `shift-exp-${s._id}`,
+            id: `shift-exp-${s.id}`,
             category: 'FUEL_ALLOWANCE',
-            details: `${Number(s.distanceKm || 0).toFixed(1)} KM (${s.vehicle || 'BIKE'} • ${s.startKm || 0} → ${s.endKm || 0} KM)`,
-            amount: `₹${Number(s.allowance || 0).toFixed(2)}`,
-            numericAmount: Number(s.allowance || 0),
+            details: `${Number(s.distanceKm || 0).toFixed(1)} KM (${s.vehicle || 'BIKE'} • ${s.startKm} → ${s.endKm})`,
+            amount: s.allowance,
+            numericAmount: parseFloat(String(s.allowance).replace(/[^\d.]/g, '')) || 0,
             date: s.date,
             status: 'APPROVED',
           }));
@@ -1765,10 +1799,28 @@ export default function App() {
     const dt = new Date(2026, 11, d);
     const dayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
     const dayOfWeek = dayNames[dt.getDay()];
-    const todayIso = new Date().toISOString().split('T')[0];
+    const todayIso = getLocalTodayIso();
     const isToday = dateKey === todayIso;
     const isFuture = dateKey > todayIso;
-    const matchedShift = history.find((h) => h.date && h.date.includes(`${dd} Dec`));
+    const matchedShift = history.find(
+      (h) =>
+        h.date === dateKey ||
+        normalizePlanDateToIso(h.date) === dateKey ||
+        (h.date && h.date.includes(`${dd} Dec`))
+    );
+    const dayLoggedVisits = (myAllSchoolVisits || []).filter(
+      (v) => normalizePlanDateToIso(v.visitDate) === dateKey
+    );
+    const dayPlannedSchools = [];
+    (weeklyPlans || [])
+      .filter((p) => p.status === 'APPROVED')
+      .forEach((p) => {
+        (p.plannedDays || []).forEach((pd) => {
+          if (normalizePlanDateToIso(pd.date) === dateKey) {
+            (pd.schools || []).forEach((ps) => dayPlannedSchools.push(ps));
+          }
+        });
+      });
 
     if (dayOfWeek === 'Sunday') {
       return {
@@ -1805,14 +1857,53 @@ export default function App() {
         },
       };
     }
-    if (matchedShift) {
+    if (matchedShift || dayLoggedVisits.length > 0 || (!isFuture && dayPlannedSchools.length > 0)) {
+      const visitItemsMap = new Map();
+      dayPlannedSchools.forEach((ps, idx) => {
+        const key = String(ps.name || '').trim().toLowerCase();
+        const vMatch = dayLoggedVisits.find((v) => String(v.schoolName || '').trim().toLowerCase() === key);
+        visitItemsMap.set(key || `p-${idx}`, {
+          id: ps.id || `p-${idx}`,
+          name: ps.name,
+          campus: ps.campus || 'Main Campus',
+          contact: vMatch?.contactPerson || 'School Office',
+          status: vMatch?.visitStage === 'COMPLETED' ? 'VISITED' : 'NOT_VISITED',
+          time: vMatch?.schoolCheckOutTime || vMatch?.schoolCheckInTime || 'Not Visited',
+          notes: vMatch?.whatWasDone || ps.purpose || '',
+          geoProof: vMatch?.geofenceStatus || '',
+        });
+      });
+      dayLoggedVisits.forEach((v, idx) => {
+        const key = String(v.schoolName || '').trim().toLowerCase();
+        if (!visitItemsMap.has(key)) {
+          visitItemsMap.set(key || `v-${idx}`, {
+            id: v._id || `v-${idx}`,
+            name: v.schoolName,
+            campus: v.campus || 'Main Campus',
+            contact: v.contactPerson || 'School Office',
+            status: v.visitStage === 'COMPLETED' ? 'VISITED' : 'NOT_VISITED',
+            time: v.schoolCheckOutTime || v.schoolCheckInTime || '-',
+            notes: v.whatWasDone || '',
+            geoProof: v.geofenceStatus || '',
+          });
+        }
+      });
+      const dayItems = Array.from(visitItemsMap.values());
+      const dayVisitedCnt = dayItems.filter((x) => x.status === 'VISITED').length;
+      const dayTotalCnt = dayItems.length;
       return {
-        day: d, dateKey, displayDate: `${dd} Dec 2026`, dayOfWeek, status: 'PRESENT',
-        vehicle: matchedShift.vehicle, checkIn: matchedShift.checkIn, checkOut: matchedShift.checkOut,
-        duration: matchedShift.duration, startKm: matchedShift.startKm, endKm: matchedShift.endKm,
-        traveled: matchedShift.traveled, allowance: matchedShift.allowance, geofence: matchedShift.geofence,
-        startPhotoUri: matchedShift.startPhotoUri, endPhotoUri: matchedShift.endPhotoUri,
-        schoolVisits: { totalAllocated: 0, visitedCount: 0, notVisitedCount: 0, completionRate: '0%', items: [] },
+        day: d, dateKey, displayDate: `${dd} Dec 2026`, dayOfWeek, status: matchedShift?.status === 'ACTIVE' ? 'ACTIVE' : 'PRESENT',
+        vehicle: matchedShift?.vehicle || vehicle, checkIn: matchedShift?.checkIn || '-', checkOut: matchedShift?.checkOut || '-',
+        duration: matchedShift?.duration || '-', startKm: matchedShift?.startKm || '-', endKm: matchedShift?.endKm || '-',
+        traveled: matchedShift?.traveled || '0 KM', allowance: matchedShift?.allowance || '₹0.00', geofence: matchedShift?.geofence || 'Live GPS',
+        startPhotoUri: matchedShift?.startPhotoUri || null, endPhotoUri: matchedShift?.endPhotoUri || null,
+        schoolVisits: {
+          totalAllocated: dayTotalCnt,
+          visitedCount: dayVisitedCnt,
+          notVisitedCount: Math.max(0, dayTotalCnt - dayVisitedCnt),
+          completionRate: dayTotalCnt > 0 ? `${Math.round((dayVisitedCnt / dayTotalCnt) * 100)}%` : '0%',
+          items: dayItems,
+        },
       };
     }
     return {
@@ -3604,7 +3695,7 @@ export default function App() {
         ) : (
           <TouchableOpacity
             style={[styles.bottomNavItem, activeTab === 'HISTORY' && styles.bottomNavItemActive]}
-            onPress={() => setActiveTab('HISTORY')}
+            onPress={() => { fetchRealShiftsAndExpenses(); fetchWeeklyPlans(); setActiveTab('HISTORY'); }}
             activeOpacity={0.7}
           >
             <View style={[styles.bottomIconPill, activeTab === 'HISTORY' && styles.bottomIconPillActive]}>
