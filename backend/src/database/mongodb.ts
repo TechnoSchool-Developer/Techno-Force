@@ -205,6 +205,9 @@ export interface IUser {
   assignedManagerName?: string;
   deviceUuid: string;
   monthlyTarget: string;
+  profilePhotoBase64?: string;
+  profilePhotoSizeKb?: number;
+  profilePhotoUpdatedAt?: Date;
   vehicles: Array<{
     vehicleType: string;
     registrationNumber: string;
@@ -225,6 +228,9 @@ const UserSchema = new mongoose.Schema<IUser>(
     assignedManagerName: { type: String, default: '' },
     deviceUuid: { type: String, required: true },
     monthlyTarget: { type: String, default: '80 Schools / 30 Orders Confirmed' },
+    profilePhotoBase64: { type: String },
+    profilePhotoSizeKb: { type: Number },
+    profilePhotoUpdatedAt: { type: Date },
     vehicles: [
       {
         vehicleType: { type: String },

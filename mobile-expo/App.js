@@ -213,7 +213,73 @@ export default function App() {
     return '';
   };
 
+  const ensureProfilePhotoReady = () => {
+    if (!currentUser?.profilePhotoBase64) {
+      Alert.alert(
+        '📷 Profile Photo Required',
+        'You must capture your mandatory live Profile Photo first. All Check-In and Check-Out selfies are verified against your Profile Photo.',
+        [{ text: 'Go to Profile', onPress: () => setActiveTab('PROFILE') }]
+      );
+      return false;
+    }
+    return true;
+  };
+
+  const [isUpdatingProfilePhoto, setIsUpdatingProfilePhoto] = useState(false);
+
+  const handleCaptureProfilePhoto = async () => {
+    try {
+      const { status } = await ImagePicker.requestCameraPermissionsAsync();
+      if (status !== 'granted') {
+        Alert.alert(
+          'Camera Permission Required',
+          'Only live camera capture is allowed for Profile Photo. Gallery upload is disabled.'
+        );
+        return;
+      }
+      const result = await ImagePicker.launchCameraAsync({
+        allowsEditing: false,
+        quality: 0.2,
+        base64: true,
+        cameraType: ImagePicker.CameraType ? ImagePicker.CameraType.front : undefined,
+      });
+      if (result.canceled || !result.assets || result.assets.length === 0) return;
+
+      const asset = result.assets[0];
+      const b64 = asset.base64
+        ? (asset.base64.startsWith('data:image') ? asset.base64 : `data:image/jpeg;base64,${asset.base64}`)
+        : '';
+      if (!b64) {
+        Alert.alert('Camera Error', 'Unable to read captured camera photo.');
+        return;
+      }
+
+      setIsUpdatingProfilePhoto(true);
+      const res = await callApiWithFallback('/v1/mongo/users/profile-photo', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          employeeCode: profile.empCode,
+          imageBase64: b64,
+        }),
+      });
+      if (!res?.ok || !res.data?.success || !res.data?.data) {
+        Alert.alert('❌ Profile Photo Rejected', res?.data?.message || 'Face not detected. Please capture a clear live selfie.');
+        return;
+      }
+      const updatedUser = res.data.data;
+      setCurrentUser(updatedUser);
+      saveAppSession(updatedUser, activeTab, activeServerHost);
+      Alert.alert('✅ Profile Photo Saved', 'Your live Profile Photo is verified and will be used to match all Check-In & Check-Out selfies.');
+    } catch (err) {
+      Alert.alert('Error', err.message || 'Could not update profile photo.');
+    } finally {
+      setIsUpdatingProfilePhoto(false);
+    }
+  };
+
   const handleSchoolCheckIn = async (sch) => {
+    if (!ensureProfilePhotoReady()) return;
     if (sch?.isOverdue || sch?.status === 'DUE') {
       Alert.alert(
         '🔒 Check-In Disabled (Due School)',
@@ -313,6 +379,7 @@ export default function App() {
   const [isFetchingMobileMonthly, setIsFetchingMobileMonthly] = useState(false);
 
   const handleSubmitSchoolVisitUpdate = async () => {
+    if (!ensureProfilePhotoReady()) return;
     if (!visitUpdateSchool || !visitWhatDone.trim()) {
       Alert.alert('Required', 'Please enter what was done during the school visit.');
       return;
@@ -526,9 +593,13 @@ export default function App() {
       if (typeof window !== 'undefined' && window.localStorage) {
         window.localStorage.setItem('techno_crm_mobile_session', payload);
       } else {
-        const FS = require('expo-file-system');
-        if (FS?.documentDirectory) {
-          await FS.writeAsStringAsync(`${FS.documentDirectory}techno_crm_session.json`, payload);
+        const { File, Paths } = require('expo-file-system');
+        if (File && Paths?.document) {
+          const sessionFile = new File(Paths.document, 'techno_crm_session.json');
+          if (!sessionFile.exists) {
+            sessionFile.create({ intermediates: true, overwrite: true });
+          }
+          sessionFile.write(payload);
         }
       }
     } catch (_) {}
@@ -539,9 +610,12 @@ export default function App() {
       if (typeof window !== 'undefined' && window.localStorage) {
         window.localStorage.removeItem('techno_crm_mobile_session');
       } else {
-        const FS = require('expo-file-system');
-        if (FS?.documentDirectory) {
-          await FS.deleteAsync(`${FS.documentDirectory}techno_crm_session.json`, { idempotent: true });
+        const { File, Paths } = require('expo-file-system');
+        if (File && Paths?.document) {
+          const sessionFile = new File(Paths.document, 'techno_crm_session.json');
+          if (sessionFile.exists) {
+            sessionFile.delete();
+          }
         }
       }
     } catch (_) {}
@@ -555,11 +629,12 @@ export default function App() {
         if (typeof window !== 'undefined' && window.localStorage) {
           raw = window.localStorage.getItem('techno_crm_mobile_session');
         } else {
-          const FS = require('expo-file-system');
-          if (FS?.documentDirectory) {
-            const fileUri = `${FS.documentDirectory}techno_crm_session.json`;
-            const info = await FS.getInfoAsync(fileUri);
-            if (info?.exists) raw = await FS.readAsStringAsync(fileUri);
+          const { File, Paths } = require('expo-file-system');
+          if (File && Paths?.document) {
+            const sessionFile = new File(Paths.document, 'techno_crm_session.json');
+            if (sessionFile.exists) {
+              raw = await sessionFile.text();
+            }
           }
         }
         if (!cancelled && raw) {
@@ -1140,11 +1215,13 @@ export default function App() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          employeeCode: profile.empCode,
           imageBase64: photoBase64.startsWith('data:image') ? photoBase64 : 'data:image/jpeg;base64,' + photoBase64,
         }),
       };
     } else {
       const formData = new FormData();
+      formData.append('employeeCode', profile.empCode);
       formData.append('photo', {
         uri: photoUri,
         type: 'image/jpeg',
@@ -1209,6 +1286,7 @@ export default function App() {
 
   // 1. CAPTURE START SELFIE & VERIFY FACE -> COMPRESS TO 20KB -> AUTO CHECK-IN
   const handleCaptureStartOdometer = async () => {
+    if (!ensureProfilePhotoReady()) return;
     if (!startKm || isNaN(parseFloat(startKm))) {
       Alert.alert('Start KM Required', 'Please enter your Starting Odometer KM reading first.');
       return;
@@ -1333,6 +1411,7 @@ export default function App() {
 
   // 2. CAPTURE END SELFIE & VERIFY FACE -> COMPRESS TO 20KB -> AUTO CHECK-OUT
   const handleCaptureEndOdometer = async () => {
+    if (!ensureProfilePhotoReady()) return;
     const minNineHoursSec = 9 * 3600;
     if (elapsedSeconds < minNineHoursSec) {
       const doneH = Math.floor(elapsedSeconds / 3600);
@@ -2259,6 +2338,20 @@ export default function App() {
     setShowDayDetailModal(true);
   };
 
+  if (!isAuthHydrated) {
+    return (
+      <SafeAreaView style={[styles.container, { backgroundColor: '#F4FAF9', justifyContent: 'center', alignItems: 'center' }]}>
+        <StatusBar style="dark" />
+        <Image
+          source={require('./assets/text_format_logo.png')}
+          style={{ width: 190, height: 46, mixBlendMode: 'multiply' }}
+          resizeMode="contain"
+        />
+        <ActivityIndicator size="small" color="#009788" style={{ marginTop: 14 }} />
+      </SafeAreaView>
+    );
+  }
+
   if (!currentUser) {
     return (
       <SafeAreaView style={[styles.container, { backgroundColor: '#F4FAF9', justifyContent: 'center', padding: 20, overflow: 'hidden' }]}>
@@ -2415,9 +2508,15 @@ export default function App() {
                 />
                 <TouchableOpacity
                   onPress={() => setShowLoginPassword((prev) => !prev)}
-                  style={{ padding: 6 }}
+                  style={{ padding: 8, justifyContent: 'center', alignItems: 'center' }}
+                  accessibilityLabel={showLoginPassword ? 'Hide password' : 'Show password'}
                 >
-                  <Text style={{ fontSize: 14 }}>{showLoginPassword ? '🙈' : '👁️'}</Text>
+                  <View style={{ width: 22, height: 14, borderRadius: 10, borderWidth: 1.8, borderColor: showLoginPassword ? '#009788' : '#64748B', justifyContent: 'center', alignItems: 'center' }}>
+                    <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: showLoginPassword ? '#009788' : '#64748B' }} />
+                    {!showLoginPassword && (
+                      <View style={{ position: 'absolute', width: 22, height: 1.8, backgroundColor: '#64748B', transform: [{ rotate: '-28deg' }] }} />
+                    )}
+                  </View>
                 </TouchableOpacity>
               </View>
 
@@ -3294,14 +3393,12 @@ export default function App() {
                 <Text style={styles.assignedCampusText}>📍 {sch.campus}</Text>
                 <Text style={styles.assignedAddressText}>{sch.address}</Text>
 
-                {/* Scheduled Time & Agenda Box */}
-                <View style={styles.assignedAgendaBox}>
-                  <View style={styles.assignedTimeRow}>
-                    <Text style={styles.assignedTimeIcon}>⏰</Text>
-                    <Text style={styles.assignedTimeText}>Scheduled: <Text style={styles.boldText}>{sch.timeWindow}</Text></Text>
+                {/* Agenda Box (Flexible Visit Timing — No Fixed From/To Time) */}
+                {sch.purpose ? (
+                  <View style={styles.assignedAgendaBox}>
+                    <Text style={styles.assignedPurposeText}>🎯 {sch.purpose}</Text>
                   </View>
-                  <Text style={styles.assignedPurposeText}>🎯 {sch.purpose}</Text>
-                </View>
+                ) : null}
 
                 {/* Contact Person & GPS Status */}
                 <View style={styles.assignedContactRow}>
@@ -3455,14 +3552,40 @@ export default function App() {
                 <View style={styles.assignedActionsRow}>
                   <TouchableOpacity
                     style={styles.assignedActionBtnOutline}
-                    onPress={() => Alert.alert('Call School Contact', `Calling ${sch.contact} at ${sch.phone}`)}
+                    onPress={async () => {
+                      const rawPhone = String(sch.phone || '').replace(/[^0-9+]/g, '');
+                      if (!rawPhone) {
+                        Alert.alert('No Phone Number', `No contact phone number saved for ${sch.name}.`);
+                        return;
+                      }
+                      const telUrl = `tel:${rawPhone}`;
+                      try {
+                        await Linking.openURL(telUrl);
+                      } catch (_) {
+                        Alert.alert('Dialer Unavailable', `Call ${sch.contact || 'School'}: ${sch.phone}`);
+                      }
+                    }}
                   >
                     <Text style={styles.assignedActionBtnTextOutline}>📞 Call</Text>
                   </TouchableOpacity>
 
                   <TouchableOpacity
                     style={styles.assignedActionBtnOutline}
-                    onPress={() => Alert.alert('Campus Navigation', `Navigating to ${sch.name} (${sch.campus}). Distance: ${sch.distance}`)}
+                    onPress={async () => {
+                      const hasCoords = typeof sch.latitude === 'number' && typeof sch.longitude === 'number';
+                      const mapUrl = hasCoords
+                        ? `https://www.google.com/maps/dir/?api=1&destination=${sch.latitude},${sch.longitude}`
+                        : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${sch.name}, ${sch.campus || ''} ${sch.pincode || ''}`.trim())}`;
+                      try {
+                        if (typeof window !== 'undefined' && typeof window.open === 'function') {
+                          window.open(mapUrl, '_blank');
+                        } else {
+                          await Linking.openURL(mapUrl);
+                        }
+                      } catch (_) {
+                        Alert.alert('Map Unavailable', `Open Google Maps for ${sch.name}`);
+                      }
+                    }}
                   >
                     <Text style={styles.assignedActionBtnTextOutline}>📍 Route ({sch.distance})</Text>
                   </TouchableOpacity>
@@ -3478,11 +3601,52 @@ export default function App() {
       {/* ========================================================================= */}
       {activeTab === 'PROFILE' && (
         <ScrollView contentContainerStyle={styles.content}>
-          {/* Profile Identity Card */}
+          {/* Profile Identity Card + Mandatory Live Profile Photo */}
           <View style={styles.profileCard}>
-            <View style={styles.profileAvatar}>
-              <Text style={styles.profileAvatarText}>{(profile.name || 'IS').slice(0, 2).toUpperCase()}</Text>
+            <View style={[styles.profileAvatar, { overflow: 'hidden', width: 84, height: 84, borderRadius: 42 }]}>
+              {currentUser?.profilePhotoBase64 ? (
+                <Image
+                  source={{ uri: currentUser.profilePhotoBase64 }}
+                  style={{ width: 84, height: 84, borderRadius: 42 }}
+                />
+              ) : (
+                <Text style={styles.profileAvatarText}>{(profile.name || 'IS').slice(0, 2).toUpperCase()}</Text>
+              )}
             </View>
+            <View
+              style={{
+                backgroundColor: currentUser?.profilePhotoBase64 ? '#ECFDF5' : '#FFF1F2',
+                borderWidth: 1,
+                borderColor: currentUser?.profilePhotoBase64 ? '#A7F3D0' : '#FECDD3',
+                paddingHorizontal: 10,
+                paddingVertical: 3,
+                borderRadius: 999,
+                marginBottom: 8,
+              }}
+            >
+              <Text style={{ fontSize: 10, fontWeight: '800', color: currentUser?.profilePhotoBase64 ? '#065F46' : '#BE123C' }}>
+                {currentUser?.profilePhotoBase64 ? '✅ Live Face Verified' : '⚠️ Live Profile Photo Required'}
+              </Text>
+            </View>
+            <TouchableOpacity
+              onPress={handleCaptureProfilePhoto}
+              disabled={isUpdatingProfilePhoto}
+              style={{
+                backgroundColor: currentUser?.profilePhotoBase64 ? '#009788' : '#F26500',
+                paddingHorizontal: 14,
+                paddingVertical: 8,
+                borderRadius: 10,
+                marginBottom: 10,
+              }}
+            >
+              <Text style={{ color: '#FFFFFF', fontSize: 11, fontWeight: '800' }}>
+                {isUpdatingProfilePhoto
+                  ? 'Verifying Face...'
+                  : currentUser?.profilePhotoBase64
+                  ? '✏️ Edit Photo (Live Camera Only)'
+                  : '📷 Capture Live Profile Photo (Mandatory)'}
+              </Text>
+            </TouchableOpacity>
             <Text style={styles.profileName}>{profile.name}</Text>
             <Text style={styles.profileRole}>{profile.role} • {profile.empCode}</Text>
             <Text style={styles.profilePhone}>{profile.phone}</Text>
@@ -3565,19 +3729,6 @@ export default function App() {
                 </View>
               </>
             )}
-          </View>
-
-          {/* Territory Assignment */}
-          <View style={styles.profileSection}>
-            <Text style={styles.profileSectionHeader}>Territory Assignment</Text>
-            <View style={styles.profileDetailRow}>
-              <Text style={styles.profileDetailLabel}>📍 Assigned Area:</Text>
-              <Text style={styles.profileDetailVal}>{profile.territory}</Text>
-            </View>
-            <View style={styles.profileDetailRow}>
-              <Text style={styles.profileDetailLabel}>👔 Reporting To:</Text>
-              <Text style={styles.profileDetailVal}>{profile.assignedManager}</Text>
-            </View>
           </View>
         </ScrollView>
       )}
@@ -4221,7 +4372,7 @@ export default function App() {
       </View>
 
       {/* ========================================================================= */}
-      {/* MODERN ERGONOMIC BOTTOM NAVIGATION BAR (5 Front Tabs)                     */}
+      {/* CLEAN PROFESSIONAL BOTTOM NAVIGATION BAR (TEXT-ONLY, NO CHILDISH ICONS)   */}
       {/* ========================================================================= */}
       <View style={styles.bottomNav}>
         <TouchableOpacity
@@ -4230,11 +4381,10 @@ export default function App() {
           activeOpacity={0.7}
         >
           <View style={[styles.bottomIconPill, activeTab === 'ATTENDANCE' && styles.bottomIconPillActive]}>
-            <Text style={styles.bottomNavIcon}>⏱️</Text>
+            <Text style={[styles.bottomNavLabel, activeTab === 'ATTENDANCE' && styles.bottomNavLabelActive]}>
+              Duty
+            </Text>
           </View>
-          <Text style={[styles.bottomNavLabel, activeTab === 'ATTENDANCE' && styles.bottomNavLabelActive]}>
-            Duty
-          </Text>
         </TouchableOpacity>
 
         {currentUser?.role === 'MANAGER' || currentUser?.role === 'SUPER_ADMIN' ? (
@@ -4244,11 +4394,10 @@ export default function App() {
             activeOpacity={0.7}
           >
             <View style={[styles.bottomIconPill, activeTab === 'COMMAND' && styles.bottomIconPillActive]}>
-              <Text style={styles.bottomNavIcon}>👥</Text>
+              <Text style={[styles.bottomNavLabel, activeTab === 'COMMAND' && styles.bottomNavLabelActive]}>
+                Team
+              </Text>
             </View>
-            <Text style={[styles.bottomNavLabel, activeTab === 'COMMAND' && styles.bottomNavLabelActive]}>
-              Team
-            </Text>
           </TouchableOpacity>
         ) : (
           <TouchableOpacity
@@ -4257,11 +4406,10 @@ export default function App() {
             activeOpacity={0.7}
           >
             <View style={[styles.bottomIconPill, activeTab === 'HISTORY' && styles.bottomIconPillActive]}>
-              <Text style={styles.bottomNavIcon}>📅</Text>
+              <Text style={[styles.bottomNavLabel, activeTab === 'HISTORY' && styles.bottomNavLabelActive]}>
+                Attendance
+              </Text>
             </View>
-            <Text style={[styles.bottomNavLabel, activeTab === 'HISTORY' && styles.bottomNavLabelActive]}>
-              Attendance
-            </Text>
           </TouchableOpacity>
         )}
 
@@ -4271,11 +4419,10 @@ export default function App() {
           activeOpacity={0.7}
         >
           <View style={[styles.bottomIconPill, activeTab === 'SCHOOLS' && styles.bottomIconPillActive]}>
-            <Text style={styles.bottomNavIcon}>🏫</Text>
+            <Text style={[styles.bottomNavLabel, activeTab === 'SCHOOLS' && styles.bottomNavLabelActive]}>
+              Schools
+            </Text>
           </View>
-          <Text style={[styles.bottomNavLabel, activeTab === 'SCHOOLS' && styles.bottomNavLabelActive]}>
-            Schools
-          </Text>
         </TouchableOpacity>
 
         <TouchableOpacity
@@ -4284,11 +4431,10 @@ export default function App() {
           activeOpacity={0.7}
         >
           <View style={[styles.bottomIconPill, showWeeklyPlanModal && styles.bottomIconPillActive]}>
-            <Text style={styles.bottomNavIcon}>🗓️</Text>
+            <Text style={[styles.bottomNavLabel, showWeeklyPlanModal && styles.bottomNavLabelActive]}>
+              Weekly Plan
+            </Text>
           </View>
-          <Text style={[styles.bottomNavLabel, showWeeklyPlanModal && styles.bottomNavLabelActive]}>
-            Weekly Plan
-          </Text>
         </TouchableOpacity>
 
         <TouchableOpacity
@@ -4297,11 +4443,10 @@ export default function App() {
           activeOpacity={0.7}
         >
           <View style={[styles.bottomIconPill, activeTab === 'PROFILE' && styles.bottomIconPillActive]}>
-            <Text style={styles.bottomNavIcon}>👤</Text>
+            <Text style={[styles.bottomNavLabel, activeTab === 'PROFILE' && styles.bottomNavLabelActive]}>
+              Profile
+            </Text>
           </View>
-          <Text style={[styles.bottomNavLabel, activeTab === 'PROFILE' && styles.bottomNavLabelActive]}>
-            Profile
-          </Text>
         </TouchableOpacity>
       </View>
 
@@ -4472,7 +4617,6 @@ export default function App() {
                   style={[styles.drawerNavBtn, activeTab === 'ATTENDANCE' && styles.drawerNavBtnActive]}
                   onPress={() => { setActiveTab('ATTENDANCE'); setIsDrawerOpen(false); }}
                 >
-                  <Text style={styles.drawerNavIcon}>⏱️</Text>
                   <Text style={[styles.drawerNavText, activeTab === 'ATTENDANCE' && styles.drawerNavTextActive]}>
                     Check-In / Out & Geofence
                   </Text>
@@ -4482,7 +4626,6 @@ export default function App() {
                   style={[styles.drawerNavBtn, activeTab === 'HISTORY' && styles.drawerNavBtnActive]}
                   onPress={() => { setActiveTab('HISTORY'); setIsDrawerOpen(false); }}
                 >
-                  <Text style={styles.drawerNavIcon}>📅</Text>
                   <Text style={[styles.drawerNavText, activeTab === 'HISTORY' && styles.drawerNavTextActive]}>
                     Attendance History & Odometer
                   </Text>
@@ -4492,7 +4635,6 @@ export default function App() {
                   style={[styles.drawerNavBtn, activeTab === 'MONTHLY_PLAN' && styles.drawerNavBtnActive]}
                   onPress={() => { setActiveTab('MONTHLY_PLAN'); setIsDrawerOpen(false); }}
                 >
-                  <Text style={styles.drawerNavIcon}>🎯</Text>
                   <Text style={[styles.drawerNavText, activeTab === 'MONTHLY_PLAN' && styles.drawerNavTextActive]}>
                     Monthly Goal & Plan
                   </Text>
@@ -4503,7 +4645,6 @@ export default function App() {
                     style={[styles.drawerNavBtn, activeTab === 'COMMAND' && styles.drawerNavBtnActive]}
                     onPress={() => { fetchWeeklyPlans(); fetchMobileSystemUsers(); setActiveTab('COMMAND'); setIsDrawerOpen(false); }}
                   >
-                    <Text style={styles.drawerNavIcon}>👑</Text>
                     <Text style={[styles.drawerNavText, activeTab === 'COMMAND' && styles.drawerNavTextActive]}>
                       Manager / Admin Command
                     </Text>
@@ -4514,7 +4655,6 @@ export default function App() {
                   style={[styles.drawerNavBtn, activeTab === 'EXPENSES' && styles.drawerNavBtnActive]}
                   onPress={() => { fetchRealShiftsAndExpenses(); setActiveTab('EXPENSES'); setIsDrawerOpen(false); }}
                 >
-                  <Text style={styles.drawerNavIcon}>💵</Text>
                   <Text style={[styles.drawerNavText, activeTab === 'EXPENSES' && styles.drawerNavTextActive]}>
                     Travel Expenses (Real)
                   </Text>
@@ -4524,7 +4664,6 @@ export default function App() {
                   style={[styles.drawerNavBtn, activeTab === 'SCHOOLS' && styles.drawerNavBtnActive]}
                   onPress={() => { setActiveTab('SCHOOLS'); setIsDrawerOpen(false); }}
                 >
-                  <Text style={styles.drawerNavIcon}>🏫</Text>
                   <Text style={[styles.drawerNavText, activeTab === 'SCHOOLS' && styles.drawerNavTextActive]}>
                     Today's Assigned Schools
                   </Text>
@@ -4534,7 +4673,6 @@ export default function App() {
                   style={styles.drawerNavBtn}
                   onPress={() => { setIsDrawerOpen(false); fetchWeeklyPlans(); setShowWeeklyPlanModal(true); }}
                 >
-                  <Text style={styles.drawerNavIcon}>📅</Text>
                   <Text style={styles.drawerNavText}>
                     Weekly School Plan
                   </Text>
@@ -4549,7 +4687,6 @@ export default function App() {
                   style={styles.drawerNavBtn}
                   onPress={() => { setIsDrawerOpen(false); setShowLeaveModal(true); }}
                 >
-                  <Text style={styles.drawerNavIcon}>🏖️</Text>
                   <Text style={styles.drawerNavText}>
                     Leave Requests & Approvals
                   </Text>
@@ -4566,23 +4703,44 @@ export default function App() {
                   style={[styles.drawerNavBtn, activeTab === 'PROFILE' && styles.drawerNavBtnActive]}
                   onPress={() => { setActiveTab('PROFILE'); setIsDrawerOpen(false); }}
                 >
-                  <Text style={styles.drawerNavIcon}>👤</Text>
                   <Text style={[styles.drawerNavText, activeTab === 'PROFILE' && styles.drawerNavTextActive]}>
                     My Sales Executive Profile
                   </Text>
                 </TouchableOpacity>
               </View>
 
-              {/* Support & Version */}
+              {/* Support, Logout & Version */}
               <View style={styles.drawerFooter}>
                 <TouchableOpacity
                   style={styles.drawerSupportBtn}
                   onPress={() => Alert.alert('Techno Sales Support', '📞 Support Line: 1800-419-8800\n✉️ Email: support@technoschool.com\nManager: +91 98400 11223')}
                 >
-                  <Text style={styles.drawerSupportText}>📞 Call Support Hotline</Text>
+                  <Text style={styles.drawerSupportText}>Call Support Hotline</Text>
                 </TouchableOpacity>
 
-                <Text style={styles.drawerVersion}>Techno Sales Mobile App v1.0.4 Production</Text>
+                <TouchableOpacity
+                  onPress={() => {
+                    clearAppSession();
+                    setIsDrawerOpen(false);
+                    setCurrentUser(null);
+                  }}
+                  style={{
+                    width: '100%',
+                    marginTop: 10,
+                    backgroundColor: '#FFF1F2',
+                    borderWidth: 1,
+                    borderColor: '#FECDD3',
+                    paddingVertical: 11,
+                    borderRadius: 10,
+                    alignItems: 'center',
+                  }}
+                >
+                  <Text style={{ color: '#BE123C', fontSize: 12, fontWeight: '800' }}>
+                    Logout ({profile.name} • {currentUser?.role})
+                  </Text>
+                </TouchableOpacity>
+
+                <Text style={styles.drawerVersion}>Techno School CRM v1.0.4</Text>
               </View>
             </ScrollView>
           </View>
@@ -5248,7 +5406,7 @@ export default function App() {
                           {(dayObj.schools || []).map((sch, sIdx) => (
                             <View key={sch.id || sIdx} style={styles.wpSchoolRow}>
                               <Text style={styles.wpSchoolName}>Stop #{sIdx + 1}: 🏫 {sch.name}</Text>
-                              <Text style={styles.wpSchoolMeta}>📍 {sch.campus} • ⏰ {sch.timeWindow}</Text>
+                              <Text style={styles.wpSchoolMeta}>📍 {sch.campus}</Text>
                               <Text style={styles.wpSchoolPurpose}>🎯 {sch.purpose}</Text>
                             </View>
                           ))}
@@ -5349,7 +5507,7 @@ export default function App() {
                                 <View key={sch.id} style={styles.wpDraftSchoolItem}>
                                   <View style={{ flex: 1 }}>
                                     <Text style={styles.wpSchoolName}>Stop #{sIdx + 1}: 🏫 {sch.name}</Text>
-                                    <Text style={styles.wpSchoolMeta}>📍 {sch.campus} • ⏰ {sch.timeWindow}</Text>
+                                    <Text style={styles.wpSchoolMeta}>📍 {sch.campus}</Text>
                                     <Text style={styles.wpSchoolPurpose}>🎯 {sch.purpose}</Text>
                                   </View>
                                   <TouchableOpacity
@@ -5996,25 +6154,26 @@ const styles = StyleSheet.create({
   },
   bottomNavItemActive: {},
   bottomIconPill: {
-    paddingHorizontal: 12,
-    paddingVertical: 3,
-    borderRadius: 14,
-    marginBottom: 2,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: 12,
   },
   bottomIconPillActive: {
     backgroundColor: '#E6F7F5',
+    borderWidth: 1,
+    borderColor: '#99F6E4',
   },
   bottomNavIcon: {
     fontSize: 18,
   },
   bottomNavLabel: {
-    fontSize: 10,
-    fontWeight: '600',
+    fontSize: 11,
+    fontWeight: '700',
     color: '#64748B',
   },
   bottomNavLabelActive: {
-    color: '#009788',
-    fontWeight: 'bold',
+    color: '#063B36',
+    fontWeight: '900',
   },
   drawerOverlay: {
     flex: 1,

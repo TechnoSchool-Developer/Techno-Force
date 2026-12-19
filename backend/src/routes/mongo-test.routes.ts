@@ -11,11 +11,48 @@ import {
   MonthlyGoalModel,
   ExpenseClaimModel,
 } from '../database/mongodb';
-import { detectHumanFace } from '../services/face-detection.service';
+import { detectHumanFace, compareFaces } from '../services/face-detection.service';
 import { compressImageTo50Kb, uploadMiddleware } from '../services/storage.service';
 import { detectOdometerPhoto } from '../services/odometer-detection.service';
 
 const router = Router();
+
+async function verifyUserProfileFaceMatch(
+  employeeCode: string | undefined,
+  probeBuffer: Buffer
+): Promise<{ ok: boolean; status?: number; message: string; similarity?: number }> {
+  if (!employeeCode) {
+    return {
+      ok: false,
+      status: 400,
+      message: '❌ Employee Code is required for Profile Photo face verification.',
+    };
+  }
+  const user = await UserModel.findOne({ employeeCode: String(employeeCode).trim() }).lean();
+  if (!user || !user.profilePhotoBase64) {
+    return {
+      ok: false,
+      status: 400,
+      message: '❌ Profile Photo Required: Please capture your live Profile Photo in the Profile tab before checking in or out.',
+    };
+  }
+  const cleanRef = String(user.profilePhotoBase64).replace(/^data:image\/\w+;base64,/, '');
+  const refBuffer = Buffer.from(cleanRef, 'base64');
+  const match = await compareFaces(probeBuffer, refBuffer);
+  if (!match.matched) {
+    return {
+      ok: false,
+      status: 400,
+      message: match.message,
+      similarity: match.similarity,
+    };
+  }
+  return {
+    ok: true,
+    message: match.message,
+    similarity: match.similarity,
+  };
+}
 
 /**
  * POST /v1/mongo/shifts/ping
@@ -144,14 +181,32 @@ router.post('/verify-face', uploadMiddleware.single('photo'), async (req: Reques
       });
     }
 
-    // 2. Compress strictly to <= 50 KB
+    // 2. If employeeCode is provided, verify face matches registered Profile Photo
+    let matchSimilarity: number | undefined = undefined;
+    const reqEmpCode = req.body?.employeeCode;
+    if (reqEmpCode) {
+      const profileCheck = await verifyUserProfileFaceMatch(reqEmpCode, buffer);
+      if (!profileCheck.ok) {
+        return res.status(profileCheck.status || 400).json({
+          success: false,
+          hasFace: false,
+          faceMatched: false,
+          message: profileCheck.message,
+        });
+      }
+      matchSimilarity = profileCheck.similarity;
+    }
+
+    // 3. Compress strictly to <= 20 KB
     const compressed = await compressImageTo50Kb(buffer, 'selfie', 'face_verified');
 
     return res.json({
       success: true,
       hasFace: true,
+      faceMatched: true,
+      similarity: matchSimilarity,
       confidence: faceResult.confidence,
-      message: '✅ Human face successfully observed and verified!',
+      message: '✅ Human face & Profile Photo verified!',
       photoUrl: compressed.url,
       photoSizeKb: compressed.sizeKb,
       base64Data: compressed.base64Data,
@@ -258,7 +313,7 @@ router.post('/check-in', uploadMiddleware.single('photo'), async (req: Request, 
     let finalBase64: string | undefined = undefined;
     let photoSizeKb = 48.0;
 
-    // Strict face verification and <= 50KB compression
+    // Strict face verification, Profile Photo match, and <= 20KB compression
     if (buffer) {
       const faceCheck = await detectHumanFace(buffer);
       if (!faceCheck.hasFace) {
@@ -266,6 +321,16 @@ router.post('/check-in', uploadMiddleware.single('photo'), async (req: Request, 
           success: false,
           hasFace: false,
           message: '❌ Check-In Blocked: No human face observed. You must capture a clear face selfie to check in (blank walls and non-face objects are strictly rejected).',
+        });
+      }
+
+      const profileCheck = await verifyUserProfileFaceMatch(employeeCode, buffer);
+      if (!profileCheck.ok) {
+        return res.status(profileCheck.status || 400).json({
+          success: false,
+          hasFace: false,
+          faceMatched: false,
+          message: profileCheck.message,
         });
       }
 
@@ -378,7 +443,7 @@ router.post('/check-out', uploadMiddleware.single('photo'), async (req: Request,
     let finalEndBase64: string | undefined = undefined;
     let endPhotoSizeKb = 48.0;
 
-    // Face detection on check-out
+    // Face detection & Profile Photo match on check-out
     if (buffer) {
       const faceCheck = await detectHumanFace(buffer);
       if (!faceCheck.hasFace) {
@@ -386,6 +451,16 @@ router.post('/check-out', uploadMiddleware.single('photo'), async (req: Request,
           success: false,
           hasFace: false,
           message: '❌ Check-Out Blocked: No human face observed. You must capture a clear face selfie to check out (blank walls and non-face objects are strictly rejected).',
+        });
+      }
+
+      const profileCheck = await verifyUserProfileFaceMatch(shift.employeeCode, buffer);
+      if (!profileCheck.ok) {
+        return res.status(profileCheck.status || 400).json({
+          success: false,
+          hasFace: false,
+          faceMatched: false,
+          message: profileCheck.message,
         });
       }
 
@@ -1737,13 +1812,26 @@ router.post('/school-visits/check-in', async (req: Request, res: Response) => {
       }
 
       let compressedInB64 = schoolCheckInPhotoBase64 || '';
-      if (compressedInB64) {
-        try {
-          const rawB64 = String(compressedInB64).replace(/^data:image\/\w+;base64,/, '');
-          const c = await compressImageTo50Kb(Buffer.from(rawB64, 'base64'), 'schools', `school_in_${empCode}`);
-          compressedInB64 = c.base64Data;
-        } catch (_) {}
+      if (!compressedInB64) {
+        return res.status(400).json({
+          success: false,
+          message: '❌ Live camera selfie is required for School Check-In.',
+        });
       }
+      try {
+        const rawB64 = String(compressedInB64).replace(/^data:image\/\w+;base64,/, '');
+        const inBuf = Buffer.from(rawB64, 'base64');
+        const profileCheck = await verifyUserProfileFaceMatch(empCode, inBuf);
+        if (!profileCheck.ok) {
+          return res.status(profileCheck.status || 400).json({
+            success: false,
+            faceMatched: false,
+            message: profileCheck.message,
+          });
+        }
+        const c = await compressImageTo50Kb(inBuf, 'schools', `school_in_${empCode}`);
+        compressedInB64 = c.base64Data;
+      } catch (_) {}
 
       log = new SchoolVisitLogModel({
         schoolId,
@@ -1922,6 +2010,25 @@ router.post('/school-visits/check-out', async (req: Request, res: Response) => {
         success: false,
         message: `Cannot check out from ${schoolName} without completing School Check-In first.`,
       });
+    }
+
+    if (!isAutoCheckout) {
+      if (!schoolCheckOutPhotoBase64) {
+        return res.status(400).json({
+          success: false,
+          message: '❌ Live camera selfie is required for School Check-Out.',
+        });
+      }
+      const rawOutB64 = String(schoolCheckOutPhotoBase64).replace(/^data:image\/\w+;base64,/, '');
+      const outBuf = Buffer.from(rawOutB64, 'base64');
+      const profileCheck = await verifyUserProfileFaceMatch(empCode, outBuf);
+      if (!profileCheck.ok) {
+        return res.status(profileCheck.status || 400).json({
+          success: false,
+          faceMatched: false,
+          message: profileCheck.message,
+        });
+      }
     }
 
     log.visitTime = nowTime;
@@ -2499,6 +2606,58 @@ router.post('/users', async (req: Request, res: Response) => {
     return res.status(201).json({
       success: true,
       message: `${role} user ${safeUser.name} (${safeUser.employeeCode}) created successfully.`,
+      data: safeUser,
+    });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+/**
+ * POST /v1/mongo/users/profile-photo
+ * Captures/Updates a user's mandatory live Profile Photo with strict face detection (<= 20 KB).
+ */
+router.post('/users/profile-photo', uploadMiddleware.single('photo'), async (req: Request, res: Response) => {
+  try {
+    const { employeeCode, imageBase64 } = req.body;
+    if (!employeeCode) {
+      return res.status(400).json({ success: false, message: 'employeeCode is required.' });
+    }
+    let buffer: Buffer | null = null;
+    if (req.file) {
+      buffer = req.file.buffer;
+    } else if (imageBase64) {
+      const clean = String(imageBase64).replace(/^data:image\/\w+;base64,/, '');
+      buffer = Buffer.from(clean, 'base64');
+    }
+    if (!buffer) {
+      return res.status(400).json({ success: false, hasFace: false, message: 'Live camera photo is required.' });
+    }
+
+    const faceResult = await detectHumanFace(buffer);
+    if (!faceResult.hasFace) {
+      return res.status(400).json({
+        success: false,
+        hasFace: false,
+        message: '❌ Profile Photo Rejected: No clear human face detected. Please capture a clear live selfie.',
+      });
+    }
+
+    const compressed = await compressImageTo50Kb(buffer, 'selfie', `profile_${String(employeeCode).trim()}`);
+    const user = await UserModel.findOne({ employeeCode: String(employeeCode).trim() });
+    if (!user) {
+      return res.status(404).json({ success: false, message: 'User not found.' });
+    }
+    user.profilePhotoBase64 = compressed.base64Data;
+    user.profilePhotoSizeKb = compressed.sizeKb;
+    user.profilePhotoUpdatedAt = new Date();
+    await user.save();
+
+    const { password: _, ...safeUser } = user.toObject();
+    return res.json({
+      success: true,
+      hasFace: true,
+      message: '✅ Live Profile Photo verified and saved!',
       data: safeUser,
     });
   } catch (error: any) {

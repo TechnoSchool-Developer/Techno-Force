@@ -10,11 +10,24 @@ export interface FaceDetectionResult {
   confidence: number;
   faceCount: number;
   message: string;
+  faceBox?: {
+    row: number;
+    col: number;
+    size: number;
+    imgWidth: number;
+    imgHeight: number;
+  };
   details?: {
     rawScore: number;
     threshold: number;
     detections: number;
   };
+}
+
+export interface FaceMatchResult {
+  matched: boolean;
+  similarity: number;
+  message: string;
 }
 
 let classifier: any = null;
@@ -98,7 +111,8 @@ export async function detectHumanFace(imageBuffer: Buffer): Promise<FaceDetectio
       };
     }
 
-    const bestScore = Math.max(...validFaces.map((d: number[]) => d[3]));
+    const bestFace = validFaces.reduce((best: number[], cur: number[]) => (cur[3] > best[3] ? cur : best), validFaces[0]);
+    const bestScore = bestFace[3];
     const confidence = Math.min(99.9, +(75 + (bestScore / 2)).toFixed(1));
 
     return {
@@ -106,6 +120,13 @@ export async function detectHumanFace(imageBuffer: Buffer): Promise<FaceDetectio
       confidence,
       faceCount: validFaces.length,
       message: '✅ Human face successfully observed and verified!',
+      faceBox: {
+        row: bestFace[0],
+        col: bestFace[1],
+        size: bestFace[2],
+        imgWidth: info.width,
+        imgHeight: info.height,
+      },
       details: {
         rawScore: +bestScore.toFixed(1),
         threshold: 20.0,
@@ -118,6 +139,118 @@ export async function detectHumanFace(imageBuffer: Buffer): Promise<FaceDetectio
       confidence: 0,
       faceCount: 0,
       message: `Failed to process image: ${error.message}`,
+    };
+  }
+}
+
+async function extractNormalizedFaceVector(imageBuffer: Buffer, box?: FaceDetectionResult['faceBox']): Promise<Float64Array | null> {
+  const { data, info } = await sharp(imageBuffer)
+    .resize(400, 400, { fit: 'inside', withoutEnlargement: true })
+    .grayscale()
+    .toBuffer({ resolveWithObject: true });
+
+  let left = 0;
+  let top = 0;
+  let width = info.width;
+  let height = info.height;
+
+  if (box && box.size > 0) {
+    const half = Math.round(box.size * 0.55);
+    left = Math.max(0, Math.round(box.col) - half);
+    top = Math.max(0, Math.round(box.row) - half);
+    width = Math.min(info.width - left, half * 2);
+    height = Math.min(info.height - top, half * 2);
+  }
+
+  if (width < 16 || height < 16) return null;
+
+  const { data: cropped } = await sharp(data)
+    .extract({ left, top, width, height })
+    .resize(64, 64, { fit: 'fill' })
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+
+  const vec = new Float64Array(cropped.length);
+  let sum = 0;
+  for (let i = 0; i < cropped.length; i++) sum += cropped[i];
+  const mean = sum / cropped.length;
+
+  let normSq = 0;
+  for (let i = 0; i < cropped.length; i++) {
+    const v = cropped[i] - mean;
+    vec[i] = v;
+    normSq += v * v;
+  }
+  const norm = Math.sqrt(normSq);
+  if (norm < 1e-6) return null;
+  for (let i = 0; i < vec.length; i++) vec[i] /= norm;
+  return vec;
+}
+
+/**
+ * Compares a live selfie against the user's registered Profile Photo using
+ * Pico.js face alignment + normalized grayscale cross-correlation (NCC).
+ */
+export async function compareFaces(probeBuffer: Buffer, referenceBuffer: Buffer): Promise<FaceMatchResult> {
+  try {
+    const [probeFace, refFace] = await Promise.all([
+      detectHumanFace(probeBuffer),
+      detectHumanFace(referenceBuffer),
+    ]);
+
+    if (!probeFace.hasFace) {
+      return {
+        matched: false,
+        similarity: 0,
+        message: probeFace.message,
+      };
+    }
+    if (!refFace.hasFace) {
+      return {
+        matched: false,
+        similarity: 0,
+        message: '❌ Registered Profile Photo does not contain a clear face. Please update your Profile Photo.',
+      };
+    }
+
+    const [probeVec, refVec] = await Promise.all([
+      extractNormalizedFaceVector(probeBuffer, probeFace.faceBox),
+      extractNormalizedFaceVector(referenceBuffer, refFace.faceBox),
+    ]);
+
+    if (!probeVec || !refVec || probeVec.length !== refVec.length) {
+      return {
+        matched: false,
+        similarity: 0,
+        message: '❌ Unable to align face features for verification. Please retake a clear front-facing selfie.',
+      };
+    }
+
+    let dot = 0;
+    for (let i = 0; i < probeVec.length; i++) {
+      dot += probeVec[i] * refVec[i];
+    }
+    const similarity = +Math.max(0, Math.min(1, (dot + 1) / 2)).toFixed(3);
+    const threshold = 0.58; // dot >= 0.16 on aligned 64x64 normalized face crop
+
+    if (similarity < threshold) {
+      return {
+        matched: false,
+        similarity,
+        message: `❌ Face Mismatch (${Math.round(similarity * 100)}% match): Live selfie does not match your registered Profile Photo.`,
+      };
+    }
+
+    return {
+      matched: true,
+      similarity,
+      message: `✅ Profile Face Verified (${Math.round(similarity * 100)}% match).`,
+    };
+  } catch (err: any) {
+    return {
+      matched: false,
+      similarity: 0,
+      message: `Face comparison error: ${err?.message || 'Invalid image'}`,
     };
   }
 }

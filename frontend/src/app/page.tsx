@@ -939,6 +939,7 @@ export default function DashboardPage() {
         role: u.role,
         vehicle: u.vehicles?.[0]?.registrationNumber ? `${u.vehicles[0].vehicleType} (${u.vehicles[0].registrationNumber})` : 'Bike / Car',
         area: u.territory || 'Chennai Region',
+        profilePhotoBase64: u.profilePhotoBase64 || null,
         schools: 80,
         status: 'ON_FIELD',
         visitsToday: 0,
@@ -1292,14 +1293,6 @@ export default function DashboardPage() {
                 className="w-full h-9 object-contain mix-blend-multiply"
               />
             </div>
-            <div className="flex items-center justify-between mt-2.5 px-1">
-              <p className="text-[11px] font-bold text-[#063B36] tracking-wide truncate">
-                {currentUser.name}
-              </p>
-              <span className="text-[10px] font-bold bg-[#F26500] text-white px-2 py-0.5 rounded-full shrink-0">
-                {currentUser.role}
-              </span>
-            </div>
           </div>
 
           <nav className="p-3 space-y-1">
@@ -1460,14 +1453,35 @@ export default function DashboardPage() {
           </nav>
         </div>
 
-        <div className="p-4 border-t border-slate-200 text-xs text-slate-500 bg-white">
-          <div className="flex items-center justify-between mb-1">
-            <span>Server Architecture</span>
-            <span className="text-[#00796B] font-bold">Self-Hosted</span>
+        <div className="p-4 border-t border-teal-100 bg-white space-y-3">
+          <div className="flex items-center justify-between gap-2 bg-[#F4FAF9] border border-teal-100 rounded-xl p-2.5">
+            <div className="min-w-0">
+              <p className="text-xs font-extrabold text-[#063B36] truncate">{currentUser.name}</p>
+              <p className="text-[10px] font-bold text-[#00796B] uppercase tracking-wider">{currentUser.role}</p>
+            </div>
+            <button
+              onClick={() => {
+                try {
+                  localStorage.removeItem('techno_crm_user');
+                  localStorage.removeItem('techno_crm_active_tab');
+                } catch (_) {}
+                resetUserDraftState();
+                setCurrentUser(null);
+              }}
+              className="px-2.5 py-1.5 bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white border border-rose-200 rounded-lg text-[11px] font-bold transition shrink-0"
+            >
+              Logout
+            </button>
           </div>
-          <div className="flex items-center justify-between">
-            <span>Storage Cost</span>
-            <span className="text-[#F26500] font-bold">$0.00 / Month</span>
+          <div className="text-[11px] text-slate-500">
+            <div className="flex items-center justify-between mb-0.5">
+              <span>Server Architecture</span>
+              <span className="text-[#00796B] font-bold">Self-Hosted</span>
+            </div>
+            <div className="flex items-center justify-between">
+              <span>Storage Cost</span>
+              <span className="text-[#F26500] font-bold">$0.00 / Month</span>
+            </div>
           </div>
         </div>
       </aside>
@@ -1648,9 +1662,9 @@ export default function DashboardPage() {
                           >
                             <div className="flex items-start justify-between gap-2 mb-2">
                               <div className="flex items-center gap-2.5">
-                                {repShift?.checkInPhoto ? (
+                                {(repShift?.checkInPhoto || tm.profilePhotoBase64) ? (
                                   <img
-                                    src={repShift.checkInPhoto}
+                                    src={repShift?.checkInPhoto || tm.profilePhotoBase64}
                                     alt={tm.name}
                                     className="w-10 h-10 rounded-full object-cover border-2 border-[#009788]"
                                   />
