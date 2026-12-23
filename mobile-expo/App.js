@@ -173,7 +173,7 @@ function TechnoSchoolApp() {
       let lon = currentCoords?.longitude;
       const { status } = await Location.requestForegroundPermissionsAsync();
       if (status !== 'granted') {
-        Alert.alert('GPS Required', 'Location permission is required to verify you are within 200m of this school.');
+        Alert.alert('GPS Required', 'Location permission is required to verify you are within 500m of this school.');
         return { ok: false, distMeters: 99999 };
       }
       if (typeof lat !== 'number' || typeof lon !== 'number') {
@@ -212,12 +212,12 @@ function TechnoSchoolApp() {
         } catch (_) {}
       }
 
-      const radius = sch?.allowedRadiusMeters || 200;
+      const radius = sch?.allowedRadiusMeters || 500;
       if (typeof lat === 'number' && typeof lon === 'number' && typeof targetLat === 'number' && typeof targetLon === 'number') {
         const distMeters = Math.round(getHaversineDistance(lat, lon, targetLat, targetLon));
         if (distMeters > radius) {
           Alert.alert(
-            '❌ Outside 200m School Geofence',
+            '❌ Outside 500m School Geofence',
             `🏫 ${sch?.name}\n\nYour current distance: ${distMeters}m away.\n\nSchool Check-In & Check-Out are ONLY allowed within ${radius}m of this school.`
           );
           return { ok: false, distMeters };
@@ -226,12 +226,12 @@ function TechnoSchoolApp() {
       }
 
       Alert.alert(
-        '❌ Unable to Verify 200m School Location',
+        '❌ Unable to Verify 500m School Location',
         `Could not determine GPS coordinates for ${sch?.name}. Please refresh GPS and try again.`
       );
       return { ok: false, distMeters: 99999 };
     } catch (err) {
-      Alert.alert('GPS Error', err.message || 'Unable to verify 200m geofence.');
+      Alert.alert('GPS Error', err.message || 'Unable to verify 500m geofence.');
       return { ok: false, distMeters: 99999 };
     }
   };
@@ -368,7 +368,7 @@ function TechnoSchoolApp() {
           employeeCode: profile.empCode,
           schoolCheckInTime: nowTime,
           schoolCheckInPhotoBase64: photo.base64,
-          geofenceStatus: `Within 200m (${geo.distMeters}m - Verified)`,
+          geofenceStatus: `Within 500m (${geo.distMeters}m - Verified)`,
         }),
       });
       if (res && res.ok) {
@@ -382,7 +382,7 @@ function TechnoSchoolApp() {
             recheckInStatus: 'NONE',
           },
         }));
-        Alert.alert('✅ School Checked In', `🏫 ${sch.name}\n⏰ Check-In: ${nowTime}\n📍 Geofence: ${geo.distMeters}m (Within 200m)\n📷 Live Photo Saved!`);
+        Alert.alert('✅ School Checked In', `🏫 ${sch.name}\n⏰ Check-In: ${nowTime}\n📍 Geofence: ${geo.distMeters}m (Within 500m)\n📷 Live Photo Saved!`);
       } else {
         Alert.alert('Error', res?.data?.message || 'Could not save School Check-In.');
       }
@@ -463,7 +463,7 @@ function TechnoSchoolApp() {
           contactPerson: visitUpdateSchool.contact || '',
           contactPhone: visitUpdateSchool.phone || '',
           otherDetails: visitOtherDetails.trim(),
-          geofenceStatus: `Within 200m (${geo.distMeters}m - Verified)`,
+          geofenceStatus: `Within 500m (${geo.distMeters}m - Verified)`,
         }),
       });
       if (res && res.ok) {
@@ -815,7 +815,7 @@ function TechnoSchoolApp() {
         address: s.address || s.campus || '',
         latitude: typeof s.latitude === 'number' ? s.latitude : null,
         longitude: typeof s.longitude === 'number' ? s.longitude : null,
-        allowedRadiusMeters: s.allowedRadiusMeters || 200,
+        allowedRadiusMeters: s.allowedRadiusMeters || 500,
       }));
     }
     return [
@@ -826,7 +826,7 @@ function TechnoSchoolApp() {
         address: 'Approve a Weekly Plan for today to load school geofence targets',
         latitude: null,
         longitude: null,
-        allowedRadiusMeters: 200,
+        allowedRadiusMeters: 500,
       },
     ];
   }, [todaysAssignedSchools]);
@@ -1076,7 +1076,7 @@ function TechnoSchoolApp() {
     try {
       const { status } = await Location.requestForegroundPermissionsAsync();
       if (status !== 'granted') {
-        Alert.alert('Permission Denied', 'GPS permission is required for 200m allocated geofence verification.');
+        Alert.alert('Permission Denied', 'GPS permission is required for 500m allocated geofence verification.');
         setIsLoadingLocation(false);
         return;
       }
@@ -1122,7 +1122,7 @@ function TechnoSchoolApp() {
       );
       const roundedDist = Math.round(dist);
       setDistanceFromTargetMeters(roundedDist);
-      setIsWithin200m(roundedDist <= 200);
+      setIsWithin200m(roundedDist <= 500);
     } catch (error) {
       setIsWithin200m(false);
       setDistanceFromTargetMeters(99999);
@@ -1597,7 +1597,7 @@ function TechnoSchoolApp() {
         traveled: `${distanceTraveled} KM`,
         allowance: `₹${allowance}`,
         status: 'APPROVED',
-        geofence: `${distanceFromTargetMeters}m from campus (${isWithin200m ? 'Within 200M' : 'Outside 200M'})`,
+        geofence: `${distanceFromTargetMeters}m from campus (${isWithin200m ? 'Within 500M' : 'Outside 500M'})`,
         startPhotoUri: startPhotoUri,
         endPhotoUri: photoUri,
         photoSizeKb: compressedSize,
@@ -2045,7 +2045,7 @@ function TechnoSchoolApp() {
     fetchRealShiftsAndExpenses();
   }, [currentUser, profile.empCode]);
 
-  // Auto Check-Out when employee moves outside 200m of a CHECKED_IN school
+  // Auto Check-Out when employee moves outside 500m of a CHECKED_IN school
   useEffect(() => {
     const checkedInSchools = todaysAssignedSchools.filter(
       (sch) => schoolVisitStates[sch.id]?.stage === 'CHECKED_IN'
@@ -2074,7 +2074,7 @@ function TechnoSchoolApp() {
           }
           if (typeof tLat !== 'number' || typeof tLon !== 'number') continue;
           const distMeters = Math.round(getHaversineDistance(lat, lon, tLat, tLon));
-          const radius = sch.allowedRadiusMeters || 200;
+          const radius = sch.allowedRadiusMeters || 500;
           if (distMeters > radius) {
             const nowTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
             const res = await callApiWithFallback('/v1/mongo/school-visits/check-out', {
@@ -2693,7 +2693,7 @@ function TechnoSchoolApp() {
               </TouchableOpacity>
             </View>
             <Text style={[styles.geoSub, { color: '#065F46', fontWeight: 'bold', marginTop: 4 }]}>
-              ✅ Duty Check-In &amp; Check-Out allowed anywhere. Visit the Schools tab for 200m school check-ins.
+              ✅ Duty Check-In &amp; Check-Out allowed anywhere. Visit the Schools tab for 500m school check-ins.
             </Text>
           </View>
 
@@ -3127,7 +3127,7 @@ function TechnoSchoolApp() {
                     {vehicle === 'BIKE' ? 'Bike (TN-09-CB-4412)' : 'Car (TN-09-AX-9910)'}
                   </Text>
                   <Text style={styles.historyGeoText}>
-                    📍 Allocated Geofence: {distanceFromTargetMeters}m from campus ({isWithin200m ? 'Within 200M' : 'Outside 200M'})
+                    📍 Allocated Geofence: {distanceFromTargetMeters}m from campus ({isWithin200m ? 'Within 500M' : 'Outside 500M'})
                   </Text>
 
                   <View style={styles.historyRow}>
@@ -3375,7 +3375,7 @@ function TechnoSchoolApp() {
           {/* Route Sequence Notice */}
           <View style={styles.routeNoticeCard}>
             <Text style={styles.routeNoticeText}>
-              📌 <Text style={styles.boldText}>Route Policy:</Text> Complete visits in scheduled sequence. Check-in is validated by 200m campus geofence + live camera selfie.
+              📌 <Text style={styles.boldText}>Route Policy:</Text> Complete visits in scheduled sequence. Check-in is validated by 500m campus geofence + live camera selfie.
             </Text>
           </View>
 
@@ -3473,7 +3473,7 @@ function TechnoSchoolApp() {
                             )
                           )
                         : null;
-                    const withinSchool500 = liveSchoolDist !== null ? liveSchoolDist <= 200 : false;
+                    const withinSchool500 = liveSchoolDist !== null ? liveSchoolDist <= 500 : false;
                     return (
                       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flex: 1 }}>
                         <Text
@@ -3488,8 +3488,8 @@ function TechnoSchoolApp() {
                         >
                           {liveSchoolDist !== null
                             ? withinSchool500
-                              ? `📍 ${liveSchoolDist}m away • Within 200m (Check-In/Out Allowed)`
-                              : `📍 ${liveSchoolDist}m away • Outside 200m (Move closer)`
+                              ? `📍 ${liveSchoolDist}m away • Within 500m (Check-In/Out Allowed)`
+                              : `📍 ${liveSchoolDist}m away • Outside 500m (Move closer)`
                             : sch.geoProof}
                         </Text>
                         <TouchableOpacity

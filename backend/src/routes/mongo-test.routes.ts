@@ -294,7 +294,7 @@ router.post('/check-in', uploadMiddleware.single('photo'), async (req: Request, 
       finalStartOdoBase64 = compressedOdo.base64Data;
     }
 
-    // Duty Check-In is allowed from anywhere (School Check-In enforces strict 200m geofence)
+    // Duty Check-In is allowed from anywhere (School Check-In enforces strict 500m geofence)
 
     let buffer: Buffer | null = null;
     if (req.file) {
@@ -375,7 +375,7 @@ router.post('/check-in', uploadMiddleware.single('photo'), async (req: Request, 
         latitude: parseFloat(targetLatitude) || 13.0886,
         longitude: parseFloat(targetLongitude) || 80.1748,
         distanceMeters: parseInt(distanceFromTargetMeters) || 120,
-        isWithin200m: (parseInt(distanceFromTargetMeters) || 120) <= 200,
+        isWithin200m: (parseInt(distanceFromTargetMeters) || 120) <= 500,
       },
       dutyTimer: '00:00:00',
       status: 'ACTIVE',
@@ -1851,7 +1851,7 @@ router.post('/school-visits/check-in', async (req: Request, res: Response) => {
         visitTime: nowTime,
         whatWasDone: 'Checked in at school campus (Visit in progress)',
         outcomeTag: 'CHECK_IN',
-        geofenceStatus: geofenceStatus || 'Within 200m (Verified)',
+        geofenceStatus: geofenceStatus || 'Within 500m (Verified)',
         schoolCheckInTime: nowTime,
         schoolCheckInPhotoBase64: compressedInB64,
         visitStage: 'CHECKED_IN',

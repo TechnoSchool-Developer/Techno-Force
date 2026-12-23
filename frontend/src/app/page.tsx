@@ -817,8 +817,8 @@ export default function DashboardPage() {
               ? `${s.allocatedLocation.name} (${s.allocatedLocation.distanceMeters || 120}m away)`
               : (s.checkInLocation?.address || 'Velammal School, Mogappair (120m away)'),
             geofence: (s.allocatedLocation ? s.allocatedLocation.isWithin200m : (s.checkInLocation?.isWithin1Km !== false))
-              ? `Within 200m (${s.allocatedLocation?.distanceMeters || 120}m - Velammal Mogappair)`
-              : `Outside 200m (${s.allocatedLocation?.distanceMeters || 13676}m - Flagged)`,
+              ? `Within 500m (${s.allocatedLocation?.distanceMeters || 120}m - Velammal Mogappair)`
+              : `Outside 500m (${s.allocatedLocation?.distanceMeters || 13676}m - Flagged)`,
             deviceUuid: s.deviceUuid || 'SECURE-HWID-8821-X99',
             lat: typeof (s.liveLocation?.latitude ?? s.checkInLocation?.latitude) === 'number'
               ? (s.liveLocation?.latitude ?? s.checkInLocation?.latitude)
@@ -1167,7 +1167,7 @@ export default function DashboardPage() {
                 <span className="text-[#009788]">Unified in Real Time.</span>
               </h1>
               <p className="text-sm text-slate-600 max-w-md mx-auto lg:mx-0 leading-relaxed">
-                Sign in to manage daily attendance, 200m school check-ins, live odometer tracking, and goal approvals across Employee, Manager, and Super Admin roles.
+                Sign in to manage daily attendance, 500m school check-ins, live odometer tracking, and goal approvals across Employee, Manager, and Super Admin roles.
               </p>
             </div>
 
@@ -1175,7 +1175,7 @@ export default function DashboardPage() {
               <div className="bg-white/90 border border-teal-100 rounded-2xl p-3.5 shadow-xs">
                 <MapPin className="w-4 h-4 text-[#009788] mb-1.5" />
                 <p className="text-xs font-extrabold text-[#063B36]">Live Radar</p>
-                <p className="text-[11px] text-slate-500 mt-0.5">200m school geofence</p>
+                <p className="text-[11px] text-slate-500 mt-0.5">500m school geofence</p>
               </div>
               <div className="bg-white/90 border border-teal-100 rounded-2xl p-3.5 shadow-xs">
                 <Clock className="w-4 h-4 text-[#F26500] mb-1.5" />
@@ -2647,7 +2647,7 @@ export default function DashboardPage() {
                                 </p>
                               )}
                               <p className="text-[11px] text-emerald-700 font-medium">
-                                📍 Geofence: {v.geofenceStatus || 'Within 200m (Verified)'}
+                                📍 Geofence: {v.geofenceStatus || 'Within 500m (Verified)'}
                               </p>
                             </div>
                           ))}
@@ -3508,7 +3508,7 @@ export default function DashboardPage() {
                             </p>
                             <p className="text-xs text-slate-600 mt-0.5">
                               Date: {v.visitDate} • In: {v.schoolCheckInTime || '-'} • Out: {v.schoolCheckOutTime || '-'}
-                              {v.isAutoCheckout ? ' (Auto Check-Out >200m)' : ''}
+                              {v.isAutoCheckout ? ' (Auto Check-Out >500m)' : ''}
                             </p>
                             {v.recheckInReason && (
                               <p className="text-xs text-slate-500 mt-0.5">Reason: {v.recheckInReason}</p>
@@ -3814,7 +3814,7 @@ export default function DashboardPage() {
                             </p>
                             <p className="text-xs text-slate-600 mt-0.5">
                               Date: {v.visitDate} • In: {v.schoolCheckInTime || '-'} • Out: {v.schoolCheckOutTime || '-'}
-                              {v.isAutoCheckout ? ' (Auto Check-Out >200m)' : ''}
+                              {v.isAutoCheckout ? ' (Auto Check-Out >500m)' : ''}
                             </p>
                             {v.recheckInReason && (
                               <p className="text-xs text-slate-500 mt-0.5">Reason: {v.recheckInReason}</p>
@@ -4135,7 +4135,7 @@ export default function DashboardPage() {
                             </p>
                             <p className="text-xs text-slate-600 mt-0.5">
                               Date: {v.visitDate} • In: {v.schoolCheckInTime || '-'} • Out: {v.schoolCheckOutTime || '-'}
-                              {v.isAutoCheckout ? ' (Auto Check-Out >200m)' : ''}
+                              {v.isAutoCheckout ? ' (Auto Check-Out >500m)' : ''}
                             </p>
                             {v.recheckInReason && (
                               <p className="text-xs text-slate-500 mt-0.5">Reason: {v.recheckInReason}</p>
