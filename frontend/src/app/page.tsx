@@ -2349,8 +2349,10 @@ export default function DashboardPage() {
                 (plan.plannedDays || []).forEach((d: any) => {
                   if (d.date === selectedAttendanceDate) {
                     (d.schools || []).forEach((sch: any) => {
-                      const key = String(sch.name || '').trim().toLowerCase();
-                      if (key && !daySchoolsMap.has(key)) {
+                      const normName = String(sch.name || '').trim().toLowerCase();
+                      const ownerKey = String(plan.employeeCode || plan.repName || 'EMP').trim().toUpperCase();
+                      const key = `${ownerKey}::${normName}`;
+                      if (normName && !daySchoolsMap.has(key)) {
                         daySchoolsMap.set(key, {
                           ...sch,
                           repName: plan.repName,
@@ -2373,8 +2375,10 @@ export default function DashboardPage() {
               });
 
               dayVisits.forEach((v: any) => {
-                const key = String(v.schoolName || '').trim().toLowerCase();
-                if (key && !daySchoolsMap.has(key)) {
+                const normName = String(v.schoolName || '').trim().toLowerCase();
+                const ownerKey = String(v.employeeCode || v.repName || 'EMP').trim().toUpperCase();
+                const key = `${ownerKey}::${normName}`;
+                if (normName && !daySchoolsMap.has(key)) {
                   daySchoolsMap.set(key, {
                     id: v._id || v.schoolId,
                     name: v.schoolName,
@@ -2391,24 +2395,25 @@ export default function DashboardPage() {
 
               const assignedSchoolsForDay = Array.from(daySchoolsMap.values()).map((sch: any) => {
                 const normName = String(sch.name || '').trim().toLowerCase();
-                const matchedVisits = schoolVisitLogs.filter(
-                  (v: any) =>
-                    String(v.schoolName || '').trim().toLowerCase() === normName &&
-                    v.visitDate === selectedAttendanceDate
-                );
-                const latestAnyVisit = schoolVisitLogs.find(
-                  (v: any) => String(v.schoolName || '').trim().toLowerCase() === normName
-                );
-                const repShiftForDay = dayShifts.find(
-                  (sh: any) =>
-                    sh.code === (sch.employeeCode || 'EMP-101') ||
-                    sh.rep === (sch.repName || 'Isravel')
-                ) || dayShifts[0] || null;
+                const schEmpCode = String(sch.employeeCode || '').trim();
+                const schRepName = String(sch.repName || '').trim();
+                const matchedVisits = schoolVisitLogs.filter((v: any) => {
+                  const sameSchool = String(v.schoolName || '').trim().toLowerCase() === normName;
+                  const sameDate = v.visitDate === selectedAttendanceDate;
+                  const sameEmployee = schEmpCode
+                    ? v.employeeCode === schEmpCode
+                    : v.repName === schRepName;
+                  return sameSchool && sameDate && sameEmployee;
+                });
+                const repShiftForDay =
+                  dayShifts.find((sh: any) =>
+                    schEmpCode ? sh.code === schEmpCode : sh.rep === schRepName
+                  ) || null;
 
                 return {
                   ...sch,
                   dayVisits: matchedVisits,
-                  latestVisit: matchedVisits[0] || latestAnyVisit || null,
+                  latestVisit: matchedVisits[0] || null,
                   shiftRecord: repShiftForDay,
                 };
               });
@@ -2473,8 +2478,8 @@ export default function DashboardPage() {
             {/* Modal: School Check-In / Check-Out Photos & Work Done Details */}
             {selectedAttendanceSchool && (
               <div className="fixed inset-0 bg-black/55 z-[9999] flex items-center justify-center p-4">
-                <div className="bg-white rounded-2xl max-w-3xl w-full max-h-[90vh] overflow-y-auto shadow-2xl border border-teal-200">
-                  <div className="p-5 bg-[#063B36] text-white flex items-start justify-between gap-4 sticky top-0 z-10">
+                <div className="bg-white rounded-2xl max-w-3xl w-full max-h-[90vh] flex flex-col overflow-hidden shadow-2xl border border-teal-200">
+                  <div className="p-5 bg-[#063B36] text-white flex items-start justify-between gap-4 shrink-0">
                     <div>
                       <h3 className="text-base font-extrabold">🏫 {selectedAttendanceSchool.name}</h3>
                       <p className="text-xs text-teal-200 mt-0.5">
@@ -2489,7 +2494,7 @@ export default function DashboardPage() {
                     </button>
                   </div>
 
-                  <div className="p-5 space-y-5 bg-[#F5F8F7]">
+                  <div className="flex-1 min-h-0 overflow-y-auto p-5 space-y-5 bg-[#F5F8F7]">
                     {/* Per-School Check-In & Check-Out with Live Photos */}
                     <div className="bg-white rounded-xl border border-teal-100 p-4 space-y-3">
                       <div className="flex items-center justify-between">
@@ -4391,7 +4396,7 @@ export default function DashboardPage() {
           <div className="fixed inset-0 z-[9999] bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
             <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-4xl w-full overflow-hidden flex flex-col max-h-[90vh]">
               {/* Modal Header */}
-              <div className="p-5 border-b border-slate-200 flex items-center justify-between bg-slate-50/75">
+              <div className="p-5 border-b border-slate-200 flex items-center justify-between bg-slate-50/75 shrink-0">
                 <div>
                   <div className="flex items-center gap-2">
                     <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
@@ -4413,8 +4418,10 @@ export default function DashboardPage() {
                 </button>
               </div>
 
-              {/* Modal Body: Side-by-Side Face Selfie & Shift Times Inspection */}
-              <div className="p-6 overflow-y-auto grid grid-cols-2 gap-6 bg-slate-100/50">
+              {/* Scrollable Modal Body */}
+              <div className="flex-1 min-h-0 overflow-y-auto bg-slate-100/50">
+              {/* Side-by-Side Face Selfie & Shift Times Inspection */}
+              <div className="p-6 grid grid-cols-1 md:grid-cols-2 gap-6">
                 {/* Left: Check-In Face Selfie & Location Stamping */}
                 <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs">
                   <div className="flex items-center justify-between mb-3">
@@ -4673,7 +4680,7 @@ export default function DashboardPage() {
 
               {/* Start & End Odometer Meter Photos */}
               {(auditModalShift.startOdometerPhoto || auditModalShift.endOdometerPhoto) && (
-                <div className="px-6 pb-4 bg-slate-100/50 grid grid-cols-2 gap-6">
+                <div className="px-6 pb-6 bg-slate-100/50 grid grid-cols-1 md:grid-cols-2 gap-6">
                   <div className="bg-white rounded-xl border border-teal-200 p-4 shadow-xs">
                     <p className="text-xs font-bold text-[#063B36] uppercase tracking-wider mb-2">
                       📟 Start Odometer Meter Photo ({auditModalShift.startKm ?? '-'} KM)
@@ -4704,9 +4711,10 @@ export default function DashboardPage() {
                   </div>
                 </div>
               )}
+              </div>
 
               {/* Modal Actions */}
-              <div className="p-4 border-t border-slate-200 flex items-center justify-between bg-white">
+              <div className="p-4 border-t border-slate-200 flex items-center justify-between bg-white shrink-0">
                 <div className="text-xs text-slate-500 flex items-center gap-1.5">
                   <CheckCircle2 className="w-4 h-4 text-emerald-600" />
                   <span>Hardware UUID verification valid. Photo tampering check passed.</span>

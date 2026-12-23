@@ -1835,7 +1835,11 @@ function TechnoSchoolApp() {
         try {
           const vRes = await callApiWithFallback(`/v1/mongo/school-visits?employeeCode=${profile.empCode}`);
           if (vRes.ok && Array.isArray(vRes.data?.data)) {
-            todayVisits = vRes.data.data.filter((v) => normalizePlanDateToIso(v.visitDate) === todayIso);
+            todayVisits = vRes.data.data.filter(
+              (v) =>
+                normalizePlanDateToIso(v.visitDate) === todayIso &&
+                (!v.employeeCode || v.employeeCode === profile.empCode)
+            );
           }
         } catch (_) {}
 
@@ -2757,7 +2761,7 @@ function TechnoSchoolApp() {
                       return;
                     }
                     setStartOdometerPhotoUri(uri);
-                    setStartOdometerPhotoBase64(odo.photoBase64 || b64);
+                    setStartOdometerPhotoBase64(b64 || odo.photoBase64);
                     const odoPct = Math.round((odo.confidence || 0.55) * 100);
                     if (odo.detectedKm !== null && odo.detectedKm !== undefined) {
                       setStartKm(String(odo.detectedKm));
@@ -2859,7 +2863,7 @@ function TechnoSchoolApp() {
                       return;
                     }
                     setEndOdometerPhotoUri(uri);
-                    setEndOdometerPhotoBase64(odo.photoBase64 || b64);
+                    setEndOdometerPhotoBase64(b64 || odo.photoBase64);
                     const odoPct = Math.round((odo.confidence || 0.55) * 100);
                     if (odo.detectedKm !== null && odo.detectedKm !== undefined) {
                       setEndKm(String(odo.detectedKm));
@@ -6190,7 +6194,7 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: '#D5ECE8',
     paddingTop: 6,
-    paddingBottom: 8,
+    paddingBottom: Platform.OS === 'android' ? 18 : 10,
     elevation: 10,
     shadowColor: '#063B36',
     shadowOffset: { width: 0, height: -3 },

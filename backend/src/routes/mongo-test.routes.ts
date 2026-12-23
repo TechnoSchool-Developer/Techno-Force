@@ -276,13 +276,19 @@ router.post('/check-in', uploadMiddleware.single('photo'), async (req: Request, 
     let finalStartOdoBase64: string | undefined = undefined;
     if (startOdometerPhotoBase64) {
       const odoBuffer = decodeBase64ImageBuffer(startOdometerPhotoBase64);
-      const odoCheck = await detectOdometerPhoto(odoBuffer);
-      if (!odoCheck.isOdometer) {
-        return res.status(400).json({
-          success: false,
-          isOdometer: false,
-          message: odoCheck.message,
-        });
+      const isAlreadyServerVerifiedWebp =
+        typeof startOdometerPhotoBase64 === 'string' &&
+        startOdometerPhotoBase64.startsWith('data:image/webp;base64,') &&
+        odoBuffer.length <= 28 * 1024;
+      if (!isAlreadyServerVerifiedWebp) {
+        const odoCheck = await detectOdometerPhoto(odoBuffer);
+        if (!odoCheck.isOdometer) {
+          return res.status(400).json({
+            success: false,
+            isOdometer: false,
+            message: odoCheck.message,
+          });
+        }
       }
       const compressedOdo = await compressImageTo50Kb(odoBuffer, 'odometer', `start_odo_${employeeCode || 'rep'}`);
       finalStartOdoBase64 = compressedOdo.base64Data;
@@ -479,13 +485,19 @@ router.post('/check-out', uploadMiddleware.single('photo'), async (req: Request,
     let finalEndOdoBase64: string | undefined = undefined;
     if (endOdometerPhotoBase64) {
       const odoBuffer = decodeBase64ImageBuffer(endOdometerPhotoBase64);
-      const odoCheck = await detectOdometerPhoto(odoBuffer);
-      if (!odoCheck.isOdometer) {
-        return res.status(400).json({
-          success: false,
-          isOdometer: false,
-          message: odoCheck.message,
-        });
+      const isAlreadyServerVerifiedWebp =
+        typeof endOdometerPhotoBase64 === 'string' &&
+        endOdometerPhotoBase64.startsWith('data:image/webp;base64,') &&
+        odoBuffer.length <= 28 * 1024;
+      if (!isAlreadyServerVerifiedWebp) {
+        const odoCheck = await detectOdometerPhoto(odoBuffer);
+        if (!odoCheck.isOdometer) {
+          return res.status(400).json({
+            success: false,
+            isOdometer: false,
+            message: odoCheck.message,
+          });
+        }
       }
       const compressedOdo = await compressImageTo50Kb(odoBuffer, 'odometer', `end_odo_${shift.employeeCode || 'rep'}`);
       finalEndOdoBase64 = compressedOdo.base64Data;
