@@ -1145,12 +1145,14 @@ function TechnoSchoolApp() {
   useEffect(() => {
     let interval = null;
     if (isShiftActive && shiftStartTime) {
-      interval = setInterval(() => {
-        const diff = Math.floor((Date.now() - shiftStartTime) / 1000);
+      const updateElapsed = () => {
+        const diff = Math.max(0, Math.floor((Date.now() - shiftStartTime) / 1000));
         setElapsedSeconds(diff);
-      }, 1000);
+      };
+      updateElapsed();
+      interval = setInterval(updateElapsed, 1000);
     } else if (!isShiftActive) {
-      if (interval) clearInterval(interval);
+      setElapsedSeconds(0);
     }
     return () => {
       if (interval) clearInterval(interval);
@@ -2001,9 +2003,20 @@ function TechnoSchoolApp() {
           setStartKm(String(activeToday.startKm || ''));
           setCheckInTime(toTimeStr(activeToday.checkInTime, '-'));
           setVehicle(activeToday.vehicle || 'BIKE');
+          const rawInMs = activeToday.checkInTime
+            ? new Date(activeToday.checkInTime).getTime()
+            : activeToday.shiftDate
+              ? new Date(activeToday.shiftDate).getTime()
+              : NaN;
+          if (!isNaN(rawInMs) && rawInMs > 0) {
+            setShiftStartTime(rawInMs);
+            setElapsedSeconds(Math.max(0, Math.floor((Date.now() - rawInMs) / 1000)));
+          }
         } else {
           setIsShiftActive(false);
           setCurrentShiftId(null);
+          setShiftStartTime(null);
+          setElapsedSeconds(0);
         }
 
         const realFuelExpenses = mappedShifts

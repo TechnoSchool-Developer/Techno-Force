@@ -797,7 +797,24 @@ export default function DashboardPage() {
             vehicle: s.vehicle === 'CAR' ? 'Car (TN-09-AX-9910)' : 'Bike (TN-09-CB-4412)',
             checkIn: checkInFormatted,
             checkOut: checkOutFormatted,
-            dutyTimer: s.dutyTimer || (s.status === 'ACTIVE' ? 'Active' : 'Completed'),
+            dutyTimer: (() => {
+              if (s.status === 'ACTIVE') {
+                const startMs = s.checkInTime
+                  ? new Date(s.checkInTime).getTime()
+                  : s.shiftDate
+                    ? new Date(s.shiftDate).getTime()
+                    : NaN;
+                if (!isNaN(startMs) && startMs > 0) {
+                  const sec = Math.max(0, Math.floor((Date.now() - startMs) / 1000));
+                  const hh = String(Math.floor(sec / 3600)).padStart(2, '0');
+                  const mm = String(Math.floor((sec % 3600) / 60)).padStart(2, '0');
+                  const ss = String(sec % 60).padStart(2, '0');
+                  return `${hh}:${mm}:${ss}`;
+                }
+                return s.dutyTimer && s.dutyTimer !== '00:00:00' ? s.dutyTimer : 'Active';
+              }
+              return s.dutyTimer && s.dutyTimer !== '00:00:00' ? s.dutyTimer : 'Completed';
+            })(),
             startKm: s.startKm,
             endKm: s.endKm || null,
             claimedKm: `${s.traveledKm || 0} KM`,
