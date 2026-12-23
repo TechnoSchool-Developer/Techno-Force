@@ -12,7 +12,7 @@ import {
   ExpenseClaimModel,
 } from '../database/mongodb';
 import { detectHumanFace, compareFaces } from '../services/face-detection.service';
-import { compressImageTo50Kb, uploadMiddleware } from '../services/storage.service';
+import { compressImageTo50Kb, uploadMiddleware, decodeBase64ImageBuffer } from '../services/storage.service';
 import { detectOdometerPhoto } from '../services/odometer-detection.service';
 
 const router = Router();
@@ -106,8 +106,7 @@ router.post('/detect-odometer', uploadMiddleware.single('photo'), async (req: Re
     if (req.file) {
       buffer = req.file.buffer;
     } else if (imageBase64) {
-      const clean = String(imageBase64).replace(/^data:image\/\w+;base64,/, '');
-      buffer = Buffer.from(clean, 'base64');
+      buffer = decodeBase64ImageBuffer(imageBase64);
     }
     if (!buffer) {
       return res.status(400).json({ success: false, isOdometer: false, message: 'No odometer image provided.' });
@@ -156,8 +155,7 @@ router.post('/verify-face', uploadMiddleware.single('photo'), async (req: Reques
     if (req.file) {
       buffer = req.file.buffer;
     } else if (req.body.imageBase64) {
-      const cleanBase64 = req.body.imageBase64.replace(/^data:image\/\w+;base64,/, '');
-      buffer = Buffer.from(cleanBase64, 'base64');
+      buffer = decodeBase64ImageBuffer(req.body.imageBase64);
     }
 
     if (!buffer) {
@@ -277,8 +275,7 @@ router.post('/check-in', uploadMiddleware.single('photo'), async (req: Request, 
 
     let finalStartOdoBase64: string | undefined = undefined;
     if (startOdometerPhotoBase64) {
-      const cleanOdoB64 = String(startOdometerPhotoBase64).replace(/^data:image\/\w+;base64,/, '');
-      const odoBuffer = Buffer.from(cleanOdoB64, 'base64');
+      const odoBuffer = decodeBase64ImageBuffer(startOdometerPhotoBase64);
       const odoCheck = await detectOdometerPhoto(odoBuffer);
       if (!odoCheck.isOdometer) {
         return res.status(400).json({
@@ -481,8 +478,7 @@ router.post('/check-out', uploadMiddleware.single('photo'), async (req: Request,
 
     let finalEndOdoBase64: string | undefined = undefined;
     if (endOdometerPhotoBase64) {
-      const cleanOdoB64 = String(endOdometerPhotoBase64).replace(/^data:image\/\w+;base64,/, '');
-      const odoBuffer = Buffer.from(cleanOdoB64, 'base64');
+      const odoBuffer = decodeBase64ImageBuffer(endOdometerPhotoBase64);
       const odoCheck = await detectOdometerPhoto(odoBuffer);
       if (!odoCheck.isOdometer) {
         return res.status(400).json({
@@ -1819,8 +1815,7 @@ router.post('/school-visits/check-in', async (req: Request, res: Response) => {
         });
       }
       try {
-        const rawB64 = String(compressedInB64).replace(/^data:image\/\w+;base64,/, '');
-        const inBuf = Buffer.from(rawB64, 'base64');
+        const inBuf = decodeBase64ImageBuffer(compressedInB64);
         const profileCheck = await verifyUserProfileFaceMatch(empCode, inBuf);
         if (!profileCheck.ok) {
           return res.status(profileCheck.status || 400).json({
@@ -2019,8 +2014,7 @@ router.post('/school-visits/check-out', async (req: Request, res: Response) => {
           message: '❌ Live camera selfie is required for School Check-Out.',
         });
       }
-      const rawOutB64 = String(schoolCheckOutPhotoBase64).replace(/^data:image\/\w+;base64,/, '');
-      const outBuf = Buffer.from(rawOutB64, 'base64');
+      const outBuf = decodeBase64ImageBuffer(schoolCheckOutPhotoBase64);
       const profileCheck = await verifyUserProfileFaceMatch(empCode, outBuf);
       if (!profileCheck.ok) {
         return res.status(profileCheck.status || 400).json({
@@ -2627,8 +2621,7 @@ router.post('/users/profile-photo', uploadMiddleware.single('photo'), async (req
     if (req.file) {
       buffer = req.file.buffer;
     } else if (imageBase64) {
-      const clean = String(imageBase64).replace(/^data:image\/\w+;base64,/, '');
-      buffer = Buffer.from(clean, 'base64');
+      buffer = decodeBase64ImageBuffer(imageBase64);
     }
     if (!buffer) {
       return res.status(400).json({ success: false, hasFace: false, message: 'Live camera photo is required.' });

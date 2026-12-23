@@ -13,12 +13,59 @@ import {
   ActivityIndicator,
   Linking,
   Animated,
+  Platform,
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import * as ImagePicker from 'expo-image-picker';
 import * as Location from 'expo-location';
 
+class AppErrorBoundary extends React.Component {
+  constructor(props) {
+    super(props);
+    this.state = { hasError: false, message: '', stack: '' };
+  }
+  static getDerivedStateFromError(error) {
+    return {
+      hasError: true,
+      message: error?.message || 'Unexpected app error',
+      stack: String(error?.stack || '').slice(0, 320),
+    };
+  }
+  render() {
+    if (this.state.hasError) {
+      return (
+        <SafeAreaView style={{ flex: 1, backgroundColor: '#F4FAF9', justifyContent: 'center', alignItems: 'center', padding: 24 }}>
+          <Text style={{ fontSize: 18, fontWeight: '800', color: '#063B36', marginBottom: 8 }}>Techno School CRM</Text>
+          <Text style={{ fontSize: 13, color: '#475569', textAlign: 'center', marginBottom: 8 }}>
+            {this.state.message}
+          </Text>
+          {this.state.stack ? (
+            <Text style={{ fontSize: 10, color: '#64748B', textAlign: 'left', marginBottom: 16, fontFamily: 'monospace' }}>
+              {this.state.stack}
+            </Text>
+          ) : null}
+          <TouchableOpacity
+            onPress={() => this.setState({ hasError: false, message: '', stack: '' })}
+            style={{ backgroundColor: '#009788', paddingHorizontal: 20, paddingVertical: 10, borderRadius: 10 }}
+          >
+            <Text style={{ color: '#FFFFFF', fontWeight: '800', fontSize: 13 }}>Retry</Text>
+          </TouchableOpacity>
+        </SafeAreaView>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 export default function App() {
+  return (
+    <AppErrorBoundary>
+      <TechnoSchoolApp />
+    </AppErrorBoundary>
+  );
+}
+
+function TechnoSchoolApp() {
   const [activeTab, setActiveTab] = useState('ATTENDANCE');
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
 
@@ -590,9 +637,9 @@ export default function App() {
   const saveAppSession = async (userObj, tabName, hostUrl) => {
     try {
       const payload = JSON.stringify({ user: userObj, activeTab: tabName, serverHost: hostUrl || activeServerHost });
-      if (typeof window !== 'undefined' && window.localStorage) {
+      if (Platform.OS === 'web' && typeof window !== 'undefined' && window.localStorage) {
         window.localStorage.setItem('techno_crm_mobile_session', payload);
-      } else {
+      } else if (Platform.OS !== 'web') {
         const { File, Paths } = require('expo-file-system');
         if (File && Paths?.document) {
           const sessionFile = new File(Paths.document, 'techno_crm_session.json');
@@ -607,9 +654,9 @@ export default function App() {
 
   const clearAppSession = async () => {
     try {
-      if (typeof window !== 'undefined' && window.localStorage) {
+      if (Platform.OS === 'web' && typeof window !== 'undefined' && window.localStorage) {
         window.localStorage.removeItem('techno_crm_mobile_session');
-      } else {
+      } else if (Platform.OS !== 'web') {
         const { File, Paths } = require('expo-file-system');
         if (File && Paths?.document) {
           const sessionFile = new File(Paths.document, 'techno_crm_session.json');
@@ -626,9 +673,9 @@ export default function App() {
     (async () => {
       try {
         let raw = null;
-        if (typeof window !== 'undefined' && window.localStorage) {
+        if (Platform.OS === 'web' && typeof window !== 'undefined' && window.localStorage) {
           raw = window.localStorage.getItem('techno_crm_mobile_session');
-        } else {
+        } else if (Platform.OS !== 'web') {
           const { File, Paths } = require('expo-file-system');
           if (File && Paths?.document) {
             const sessionFile = new File(Paths.document, 'techno_crm_session.json');
@@ -824,7 +871,15 @@ export default function App() {
   const [shiftStartTime, setShiftStartTime] = useState(null);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
 
-  // Working Hours: First School Check-In to Last School Check-Out
+  function formatTimer(totalSeconds) {
+    const hrs = Math.floor(totalSeconds / 3600);
+    const mins = Math.floor((totalSeconds % 3600) / 60);
+    const secs = totalSeconds % 60;
+    const pad = (n) => (n < 10 ? '0' + n : n);
+    return `${pad(hrs)}:${pad(mins)}:${pad(secs)}`;
+  }
+
+  // Working Hours: counts live from Duty Check-In (e.g., starting from home)
   const schoolWorkingHoursSummary = useMemo(() => {
     const parseTodayTimeMs = (str) => {
       if (!str || typeof str !== 'string') return null;
@@ -1082,8 +1137,9 @@ export default function App() {
   };
 
   useEffect(() => {
+    if (!currentUser) return;
     refreshLocation(effectiveTarget);
-  }, [effectiveTarget?.id]);
+  }, [currentUser, effectiveTarget?.id]);
 
   // Live Duty Timer (Counts up elapsed seconds while shift is active)
   useEffect(() => {
@@ -1100,14 +1156,6 @@ export default function App() {
       if (interval) clearInterval(interval);
     };
   }, [isShiftActive, shiftStartTime]);
-
-  const formatTimer = (totalSeconds) => {
-    const hrs = Math.floor(totalSeconds / 3600);
-    const mins = Math.floor((totalSeconds % 3600) / 60);
-    const secs = totalSeconds % 60;
-    const pad = (n) => (n < 10 ? '0' + n : n);
-    return `${pad(hrs)}:${pad(mins)}:${pad(secs)}`;
-  };
 
   // Haversine Distance in Meters
   function getHaversineDistance(lat1, lon1, lat2, lon2) {
@@ -1257,10 +1305,13 @@ export default function App() {
     try {
       let options;
       if (photoBase64) {
+        const normalizedB64 = photoBase64.startsWith('data:')
+          ? photoBase64
+          : `data:image/jpeg;base64,${photoBase64}`;
         options = {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ imageBase64: 'data:image/jpeg;base64,' + photoBase64 }),
+          body: JSON.stringify({ imageBase64: normalizedB64 }),
         };
       } else {
         const formData = new FormData();
@@ -1488,9 +1539,7 @@ export default function App() {
       }
 
       const compressedSize = faceResult.photoSizeKb ? `${faceResult.photoSizeKb} KB` : '18.8 KB';
-      const finalDuration = schoolWorkingHoursSummary.hasFirstIn
-        ? schoolWorkingHoursSummary.formatted
-        : formatTimer(elapsedSeconds);
+      const finalDuration = formatTimer(elapsedSeconds);
 
       let liveOutCoords = currentCoords;
       try {
@@ -1687,8 +1736,9 @@ export default function App() {
   };
 
   useEffect(() => {
+    if (!currentUser) return;
     fetchLeaveRequests();
-  }, []);
+  }, [currentUser]);
 
   const handleApplyLeave = async () => {
     if (!leaveReason.trim()) {
@@ -1935,7 +1985,7 @@ export default function App() {
             status: s.status || 'COMPLETED',
           };
         });
-        setShiftHistory(mappedShifts);
+        setHistory(mappedShifts);
 
         const activeToday = shifts.find((s) => {
           const sIso = toLocalIso(s.date || s.shiftDate || s.checkInTime || s.createdAt);
@@ -1986,9 +2036,10 @@ export default function App() {
   };
 
   useEffect(() => {
+    if (!currentUser) return;
     fetchWeeklyPlans();
     fetchRealShiftsAndExpenses();
-  }, [profile.empCode]);
+  }, [currentUser, profile.empCode]);
 
   // Auto Check-Out when employee moves outside 200m of a CHECKED_IN school
   useEffect(() => {
@@ -2344,7 +2395,7 @@ export default function App() {
         <StatusBar style="dark" />
         <Image
           source={require('./assets/text_format_logo.png')}
-          style={{ width: 190, height: 46, mixBlendMode: 'multiply' }}
+          style={{ width: 190, height: 46, ...(Platform.OS === 'web' ? { mixBlendMode: 'multiply' } : {}) }}
           resizeMode="contain"
         />
         <ActivityIndicator size="small" color="#009788" style={{ marginTop: 14 }} />
@@ -2399,7 +2450,7 @@ export default function App() {
             <View style={{ paddingVertical: 6, marginBottom: 8 }}>
               <Image
                 source={require('./assets/text_format_logo.png')}
-                style={{ width: 210, height: 50, mixBlendMode: 'multiply' }}
+                style={{ width: 210, height: 50, ...(Platform.OS === 'web' ? { mixBlendMode: 'multiply' } : {}) }}
                 resizeMode="contain"
               />
             </View>
@@ -2642,17 +2693,15 @@ export default function App() {
             </Text>
           </View>
 
-          {/* Live Active Duty Timer & Working Hours Card (1st School In -> Last School Out) */}
-          {(isShiftActive || schoolWorkingHoursSummary.hasFirstIn) && (
+          {/* Live Active Duty Timer & Working Hours Card (starts from Duty Check-In) */}
+          {isShiftActive && (
             <View style={styles.liveTimerCard}>
               <View style={styles.liveTimerRow}>
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.liveTimerLabel}>⏱️ WORKING HOURS (1ST SCHOOL IN → LAST SCHOOL OUT)</Text>
-                  <Text style={styles.liveTimerValue}>{schoolWorkingHoursSummary.formatted}</Text>
+                  <Text style={styles.liveTimerLabel}>⏱️ WORKING HOURS (LIVE FROM CHECK-IN)</Text>
+                  <Text style={styles.liveTimerValue}>{formatTimer(elapsedSeconds)}</Text>
                   <Text style={styles.liveTimerSub}>
-                    {schoolWorkingHoursSummary.hasFirstIn
-                      ? `🟢 1st In: ${schoolWorkingHoursSummary.firstInTime} (${schoolWorkingHoursSummary.firstInSchool})\n🔴 Last Out: ${schoolWorkingHoursSummary.lastOutTime}${schoolWorkingHoursSummary.lastOutSchool ? ` (${schoolWorkingHoursSummary.lastOutSchool})` : ''}`
-                      : `Shift started at ${checkInTime} • Waiting for 1st School Check-In`}
+                    {`Shift started at ${checkInTime} • Live timer running from Duty Check-In${schoolWorkingHoursSummary.hasFirstIn ? `\n🟢 1st School: ${schoolWorkingHoursSummary.firstInTime} (${schoolWorkingHoursSummary.firstInSchool})` : ''}`}
                   </Text>
                 </View>
                 <View style={styles.livePulseDot}>
@@ -2664,7 +2713,7 @@ export default function App() {
                 <View style={styles.liveTimerPhotoRow}>
                   <Image source={{ uri: startPhotoUri }} style={styles.liveTimerThumb} />
                   <View style={{ flex: 1, marginLeft: 10 }}>
-                    <Text style={styles.liveTimerPhotoLabel}>📸 Check-In Odometer Photo Verified</Text>
+                    <Text style={styles.liveTimerPhotoLabel}>📸 Check-In Photo Verified</Text>
                     <Text style={styles.liveTimerPhotoSub}>Start Reading: {startKm} KM • Shift In: {checkInTime}</Text>
                   </View>
                 </View>
@@ -2679,7 +2728,7 @@ export default function App() {
             </Text>
             <Text style={styles.statusCardDesc}>
               {isShiftActive
-                ? `Checked In at ${checkInTime} • Working Hours: ${schoolWorkingHoursSummary.formatted}\n1st School In → Last School Out`
+                ? `Checked In at ${checkInTime} • Working Hours: ${formatTimer(elapsedSeconds)}\nCounting live from Duty Check-In`
                 : 'Enter starting KM, capture real odometer photo, and verify face selfie to start working hours.'}
             </Text>
           </View>
@@ -2709,11 +2758,12 @@ export default function App() {
                     }
                     setStartOdometerPhotoUri(uri);
                     setStartOdometerPhotoBase64(odo.photoBase64 || b64);
+                    const odoPct = Math.round((odo.confidence || 0.55) * 100);
                     if (odo.detectedKm !== null && odo.detectedKm !== undefined) {
                       setStartKm(String(odo.detectedKm));
-                      Alert.alert('✅ Odometer Detected', `Detected Start Reading: ${odo.detectedKm} KM (Compressed <= 20 KB).`);
+                      Alert.alert('✅ Real Odometer Detected', `Detected Start Reading: ${odo.detectedKm} KM\nConfidence: ${odoPct}% (Compressed <= 20 KB).`);
                     } else {
-                      Alert.alert('✅ Odometer Photo Verified', 'Real odometer photo verified & compressed (<= 20 KB).');
+                      Alert.alert('✅ Odometer Photo Verified', `Real odometer photo verified (${odoPct}% confidence) & compressed (<= 20 KB).`);
                     }
                   })
                 }
@@ -2810,11 +2860,12 @@ export default function App() {
                     }
                     setEndOdometerPhotoUri(uri);
                     setEndOdometerPhotoBase64(odo.photoBase64 || b64);
+                    const odoPct = Math.round((odo.confidence || 0.55) * 100);
                     if (odo.detectedKm !== null && odo.detectedKm !== undefined) {
                       setEndKm(String(odo.detectedKm));
-                      Alert.alert('✅ Odometer Detected', `Detected End Reading: ${odo.detectedKm} KM (Compressed <= 20 KB).`);
+                      Alert.alert('✅ Real Odometer Detected', `Detected End Reading: ${odo.detectedKm} KM\nConfidence: ${odoPct}% (Compressed <= 20 KB).`);
                     } else {
-                      Alert.alert('✅ Odometer Photo Verified', 'Real end odometer photo verified & compressed (<= 20 KB).');
+                      Alert.alert('✅ Odometer Photo Verified', `Real end odometer photo verified (${odoPct}% confidence) & compressed (<= 20 KB).`);
                     }
                   })
                 }

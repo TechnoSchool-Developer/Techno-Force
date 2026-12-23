@@ -14,14 +14,25 @@ export const uploadMiddleware = multer({
     fileSize: config.storage.maxPhotoSizeMb * 1024 * 1024,
   },
   fileFilter: (req: Request, file: Express.Multer.File, cb: multer.FileFilterCallback) => {
-    const allowed = ['image/jpeg', 'image/png', 'image/webp'];
-    if (allowed.includes(file.mimetype)) {
+    if (!file.mimetype || file.mimetype.startsWith('image/') || file.mimetype === 'application/octet-stream') {
       cb(null, true);
     } else {
-      cb(new Error('Invalid file type. Only JPEG, PNG, and WebP are allowed.'));
+      cb(new Error('Invalid file type. Only image files are allowed.'));
     }
   },
 });
+
+/**
+ * Safely decodes any base64 or data-URI image string (including JPEG, PNG, WebP, HEIC, GIF, BMP, TIFF, AVIF, SVG)
+ * and strips single or accidentally repeated `data:...;base64,` prefixes.
+ */
+export function decodeBase64ImageBuffer(rawInput: string): Buffer {
+  let clean = String(rawInput || '').trim();
+  while (/^data:[^;]+;base64,/i.test(clean)) {
+    clean = clean.replace(/^data:[^;]+;base64,/i, '');
+  }
+  return Buffer.from(clean, 'base64');
+}
 
 export interface CompressedImageResult {
   url: string;

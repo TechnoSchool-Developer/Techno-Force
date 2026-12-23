@@ -5,9 +5,9 @@ export const metadata: Metadata = {
   title: 'Techno School — Field Workforce Command Center',
   description: 'Techno School Education Redefined — Field Sales Workforce Live Radar & Monitoring Platform',
   icons: {
-    icon: '/icon.png?v=2',
-    shortcut: '/favicon.ico?v=2',
-    apple: '/icon.png?v=2',
+    icon: '/icon.png?v=3',
+    shortcut: '/favicon.ico?v=3',
+    apple: '/icon.png?v=3',
   },
 };
 

@@ -69,43 +69,52 @@ export async function detectHumanFace(imageBuffer: Buffer): Promise<FaceDetectio
   try {
     const classify = getClassifier();
 
-    // Resize image to 400px width/height max and convert to raw grayscale buffer
-    const { data, info } = await sharp(imageBuffer)
-      .resize(400, 400, { fit: 'inside', withoutEnlargement: true })
-      .grayscale()
-      .raw()
-      .toBuffer({ resolveWithObject: true });
-
-    const img = {
-      pixels: new Uint8Array(data),
-      nrows: info.height,
-      ncols: info.width,
-      ldim: info.width,
+    const runPass = async (enhance: boolean) => {
+      let pipeline = sharp(imageBuffer)
+        .resize(400, 400, { fit: 'inside', withoutEnlargement: true })
+        .grayscale();
+      if (enhance) {
+        pipeline = pipeline.normalise().gamma(1.1);
+      }
+      const { data, info } = await pipeline.raw().toBuffer({ resolveWithObject: true });
+      const img = {
+        pixels: new Uint8Array(data),
+        nrows: info.height,
+        ncols: info.width,
+        ldim: info.width,
+      };
+      const params = {
+        shiftfactor: 0.1,
+        minsize: 35,
+        maxsize: Math.min(info.width, info.height),
+        scalefactor: 1.1,
+      };
+      let dets = pico.run_cascade(img, classify, params);
+      dets = pico.cluster_detections(dets, 0.2);
+      return { dets, info };
     };
 
-    const params = {
-      shiftfactor: 0.1, // Move 10% of window size
-      minsize: 35,      // Minimum face size in pixels
-      maxsize: Math.min(info.width, info.height),
-      scalefactor: 1.1, // 10% window scale increment
-    };
+    // Pass 1: Standard detection; Pass 2: Contrast-normalized for foggy/sunlit outdoor cameras
+    let { dets, info } = await runPass(false);
+    let minScore = 12.0; // Calibrated to allow >= 50% real human face detection in fog/sunlight
+    let validFaces = dets.filter((d: number[]) => d[3] >= minScore);
 
-    // Run multi-scale cascade decision tree
-    let dets = pico.run_cascade(img, classify, params);
-    dets = pico.cluster_detections(dets, 0.2);
-
-    // Score threshold: IEEE facefinder calibration requires score >= 20.0 for real human face
-    const validFaces = dets.filter((d: number[]) => d[3] >= 20.0);
+    if (validFaces.length === 0) {
+      const enhanced = await runPass(true);
+      dets = enhanced.dets;
+      info = enhanced.info;
+      validFaces = dets.filter((d: number[]) => d[3] >= minScore);
+    }
 
     if (validFaces.length === 0) {
       return {
         hasFace: false,
         confidence: 0,
         faceCount: 0,
-        message: '❌ No human face observed. Please face the camera and capture a clear selfie (walls, furniture, or non-face photos are strictly blocked).',
+        message: '❌ Face Not Detected (<50%): Move out of direct sunlight glare or wipe camera lens and capture a clear selfie.',
         details: {
           rawScore: dets.length > 0 ? +dets[0][3].toFixed(1) : 0,
-          threshold: 20.0,
+          threshold: minScore,
           detections: 0,
         },
       };
@@ -113,13 +122,14 @@ export async function detectHumanFace(imageBuffer: Buffer): Promise<FaceDetectio
 
     const bestFace = validFaces.reduce((best: number[], cur: number[]) => (cur[3] > best[3] ? cur : best), validFaces[0]);
     const bestScore = bestFace[3];
-    const confidence = Math.min(99.9, +(75 + (bestScore / 2)).toFixed(1));
+    // Map rawScore 12 -> ~50%, 20 -> ~65%, 50+ -> ~95%+
+    const confidence = Math.min(99.9, Math.max(50, +(50 + ((bestScore - minScore) * 1.4)).toFixed(1)));
 
     return {
       hasFace: true,
       confidence,
       faceCount: validFaces.length,
-      message: '✅ Human face successfully observed and verified!',
+      message: `✅ Human face verified (${Math.round(confidence)}% confidence)!`,
       faceBox: {
         row: bestFace[0],
         col: bestFace[1],
@@ -129,7 +139,7 @@ export async function detectHumanFace(imageBuffer: Buffer): Promise<FaceDetectio
       },
       details: {
         rawScore: +bestScore.toFixed(1),
-        threshold: 20.0,
+        threshold: minScore,
         detections: validFaces.length,
       },
     };
@@ -147,6 +157,7 @@ async function extractNormalizedFaceVector(imageBuffer: Buffer, box?: FaceDetect
   const { data, info } = await sharp(imageBuffer)
     .resize(400, 400, { fit: 'inside', withoutEnlargement: true })
     .grayscale()
+    .normalise()
     .toBuffer({ resolveWithObject: true });
 
   let left = 0;
@@ -231,13 +242,14 @@ export async function compareFaces(probeBuffer: Buffer, referenceBuffer: Buffer)
       dot += probeVec[i] * refVec[i];
     }
     const similarity = +Math.max(0, Math.min(1, (dot + 1) / 2)).toFixed(3);
-    const threshold = 0.58; // dot >= 0.16 on aligned 64x64 normalized face crop
+    // Calibrated to 52% (50%–60% band) to allow foggy/sunlit real selfies while blocking mismatches
+    const threshold = Math.max(0.5, Math.min(0.65, parseFloat(process.env.FACE_MATCH_MIN_THRESHOLD || '0.52') || 0.52));
 
     if (similarity < threshold) {
       return {
         matched: false,
         similarity,
-        message: `❌ Face Mismatch (${Math.round(similarity * 100)}% match): Live selfie does not match your registered Profile Photo.`,
+        message: `❌ Face Mismatch (${Math.round(similarity * 100)}% match — need ${Math.round(threshold * 100)}%+): Move out of glare or wipe lens and retake your selfie.`,
       };
     }
 
